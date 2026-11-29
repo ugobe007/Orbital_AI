@@ -10,6 +10,8 @@ primary_region = "sjc"   # SF Bay — matches the seed facility (facility-sf-001
   # Persist operator-mutable state (OEM grants + waypoints) to the mounted volume.
   ORBITAL_DB_PATH = "/data/orbital.db"
   ORBITAL_SEED_OEMS = "1"
+  # Optional add-ons; a module that is not installed is logged and skipped.
+  ORBITAL_PLUGINS = "pingcast_sim.plugin"
 
 # SQLite lives on a volume so operator changes survive machine restarts/redeploys.
 [mounts]
