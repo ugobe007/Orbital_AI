@@ -182,5 +182,15 @@
   <div id="modal-wizard" class="modal hidden"><div class="modal-card modal-card-lg"></div></div>
 
   <script src="/app.js?v=20261027d"></script>
+  <script>
+    // Optional add-ons named by the server (none by default).
+    fetch("/api/plugins").then((r) => (r.ok ? r.json() : { scripts: [] })).then((p) => {
+      for (const src of p.scripts || []) {
+        const s = document.createElement("script");
+        s.src = src;
+        document.body.appendChild(s);
+      }
+    }).catch(() => {});
+  </script>
 </body>
 </html>

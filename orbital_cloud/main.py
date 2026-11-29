@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, contact, demo_rig, inbox, orchestrator, simulator
 from .config import settings
 from .events import hub
+from . import plugins
 from .models import APIScope, ControlTransport
 from .oem_store import oem_store
 from .routers import auth, dashboard, edge, oem
@@ -52,9 +53,11 @@ async def lifespan(_app: FastAPI):
             _rig_task = asyncio.create_task(demo_rig.run())
     if settings.orchestrator_enabled:
         _orch_task = asyncio.create_task(orchestrator.run())
+    plugins.start()
     try:
         yield
     finally:
+        await plugins.stop()
         for task in (_sim_task, _orch_task, _rig_task):
             if task is not None:
                 task.cancel()
@@ -98,6 +101,9 @@ app.include_router(edge.router)
 app.include_router(oem.router)
 app.include_router(contact.router)
 app.include_router(inbox.router)
+
+# Optional add-ons (ORBITAL_PLUGINS); none by default. Before the "/" mount below.
+plugins.load(app)
 
 
 @app.get("/health")
