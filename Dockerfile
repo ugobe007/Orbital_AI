@@ -8,6 +8,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+# Optional private add-ons fetched by CI into vendor/ (absent in public builds).
+RUN if [ -d vendor/pingcast-sim ]; then pip install --no-cache-dir ./vendor/pingcast-sim; fi
+
 # The Fleet Dashboard SPA + API both serve on this port (matches fly.toml internal_port).
 ENV ORBITAL_PORT=8090
 EXPOSE 8090

@@ -11,3 +11,5 @@ node_modules/
 dist/
 scripts/mtls/certs/
 captures/
+
+vendor/

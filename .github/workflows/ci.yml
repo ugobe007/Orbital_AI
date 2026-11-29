@@ -56,10 +56,23 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      PINGCAST_REPO_TOKEN: ${{ secrets.PINGCAST_REPO_TOKEN }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # Optional private add-on (Pingcast). Skipped when the token secret is not set,
+      # in which case the add-on is simply not installed.
+      - name: Fetch private add-on
+        if: env.PINGCAST_REPO_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ugobe007/pingcast-sim
+          token: ${{ secrets.PINGCAST_REPO_TOKEN }}
+          path: vendor/pingcast-sim
+          persist-credentials: false
 
       - name: Setup flyctl
         uses: superfly/flyctl-actions/setup-flyctl@master
