@@ -9,13 +9,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <link rel="stylesheet" href="/tw.css?v=20261027d" />
-  <link rel="stylesheet" href="/styles.css?v=20261129a" />
+  <link rel="stylesheet" href="/styles.css?v=20261130a" />
 </head>
 <body class="console min-h-screen text-ink">
   <header class="topbar">
     <div class="topbar-row">
       <a href="/" class="flex items-center gap-2 shrink-0" title="Orbital AI home">
-        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9.5" fill="none" stroke="#121728" stroke-width="2"/><circle cx="11" cy="11" r="3.5" fill="#3763E4"/><rect x="16.5" y="2.5" width="4" height="4" fill="#121728"/></svg>
+        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9.5" fill="none" stroke="#111418" stroke-width="2"/><circle cx="11" cy="11" r="3.5" fill="#1D4ED8"/><rect x="16.5" y="2.5" width="4" height="4" fill="#111418"/></svg>
         <span class="display text-[18px] leading-none" style="font-weight:900">Orbital<span class="text-azure"> AI</span></span>
       </a>
       <div class="facility hidden sm:block">
@@ -62,14 +62,14 @@
             <span><i class="lg-dot" style="background:#16A34A"></i>robot · green working, amber idle, red stopped</span>
             <span><i class="lg-ring" style="border-color:#B45309"></i>lead robot (★)</span>
             <span><i class="lg-ring" style="border-color:#6B7078"></i>where the robot thinks it is (drift)</span>
-            <span><i class="lg-box" style="border-color:#3763E4;background:#DBE4FB"></i>pick / drop station</span>
-            <span><i class="lg-line" style="background:#3763E4"></i>camera-guided path to a waypoint</span>
+            <span><i class="lg-box" style="border-color:#1D4ED8;background:#DBE4FB"></i>pick / drop station</span>
+            <span><i class="lg-line" style="background:#1D4ED8"></i>camera-guided path to a waypoint</span>
             <span><i class="lg-box" style="background:#C9CCC6;border-color:#8A8F88"></i>storage rack</span>
             <span><i class="lg-box dashed" style="border-color:#DC2626;background:#DC262622"></i>keep-out zone</span>
             <span><i class="lg-box dashed" style="border-color:#D97706;background:#D9770622"></i>slow zone</span>
             <span><i class="lg-box" style="border-color:#A16207;background:#FACC15"></i>forklift, labelled with what it's doing</span>
             <span><i class="lg-box" style="border-color:#6B4423;background:#E8C48A"></i>pallet (green check = delivered, waiting for the truck)</span>
-            <span><i class="lg-box" style="border-color:#3763E4;background:#EEF2FF;border-style:dashed"></i>dock lane (outbound drop spot)</span>
+            <span><i class="lg-box" style="border-color:#1D4ED8;background:#EEF2FF;border-style:dashed"></i>dock lane (outbound drop spot)</span>
             <span><i class="lg-box" style="border-color:#52525B;background:#FAFAFA"></i>truck at the dock door, loading pallets</span>
             <span><i class="lg-box" style="border-color:#0891B2;background:#0891B22e"></i>other tracked object (cart, …)</span>
             <span><i class="lg-box" style="border-color:#4A4F5780;background:#6B707852"></i>floor blocked, seen by cameras</span>
@@ -181,7 +181,7 @@
   <div id="modal-sign-in" class="modal hidden"><div class="modal-card"></div></div>
   <div id="modal-wizard" class="modal hidden"><div class="modal-card modal-card-lg"></div></div>
 
-  <script src="/app.js?v=20261129a"></script>
+  <script src="/app.js?v=20261130a"></script>
   <script>
     // Optional add-ons named by the server (none by default).
     fetch("/api/plugins").then((r) => (r.ok ? r.json() : { scripts: [] })).then((p) => {
