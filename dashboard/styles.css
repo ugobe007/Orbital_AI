@@ -4,24 +4,25 @@
    white panels, no glows. Tokens + components Tailwind doesn't cover. */
 
 :root {
-  --bg: #EEF0EC;
+  /* Palette: slate greys, navy ink and one royal blue (brand reference, Nov 2026). */
+  --bg: #E3E7EE;
   --panel: #FFFFFF;
   --card: #FFFFFF;
-  --raised: #F6F7F4;
-  --input: #ECEEEA;
-  --line: #A9ADA6;
-  --line-soft: #D5D8D2;
-  --line-strong: #6E736C;
-  --line-blue: #111418;   /* card hover border */
-  --ink: #111418;
-  --ink-mut: #1F2329;
-  --ink-dim: #464B53;
-  --brand: #16A34A;       /* healthy / active */
+  --raised: #F1F4F8;
+  --input: #E3E7EE;
+  --line: #97A3B5;
+  --line-soft: #CED5E1;
+  --line-strong: #495567;
+  --line-blue: #121728;   /* card hover border */
+  --ink: #121728;
+  --ink-mut: #20293A;
+  --ink-dim: #495567;
+  --brand: #16A34A;       /* healthy / active (status colour, unchanged) */
   --brand-600: #15803D;
-  --azure: #1D4ED8;       /* accent: telemetry, selection, primary actions */
-  --azure-light: #1D4ED8;
-  --amber: #D97706;       /* warning */
-  --red: #DC2626;         /* critical / halted / E-Stop */
+  --azure: #3763E4;       /* accent: telemetry, selection, primary actions */
+  --azure-light: #4E80ED;
+  --amber: #D97706;       /* warning (status colour, unchanged) */
+  --red: #DC2626;         /* critical / halted / E-Stop (status colour, unchanged) */
 }
 
 html, body { background: var(--bg); }
