@@ -48,7 +48,7 @@ const STATUS_META = [
   { key: "active",   label: "Working",       color: "#16A34A" },
   { key: "cooldown", label: "Between tasks", color: "#DC2626" },
   { key: "idle",     label: "Idle",          color: "#D97706" },
-  { key: "charging", label: "Charging",      color: "#3763E4" },
+  { key: "charging", label: "Charging",      color: "#1D4ED8" },
   { key: "halted",   label: "Halted",        color: "#BE123C" },
   { key: "offline",  label: "Offline",       color: "#80858C" },
 ];
@@ -114,7 +114,7 @@ function toast(msg, kind = "info") {
 }
 
 const STATE_COLOR = {
-  active: "#16A34A", idle: "#D97706", charging: "#3763E4", cooldown: "#DC2626", halted: "#DC2626", offline: "#4A4F57",
+  active: "#16A34A", idle: "#D97706", charging: "#1D4ED8", cooldown: "#DC2626", halted: "#DC2626", offline: "#4A4F57",
 };
 const STATE_LABEL = {
   active: "Active", idle: "Idle", charging: "Charging", cooldown: "Task done", halted: "Halted", offline: "Offline",
@@ -231,7 +231,7 @@ const PHASE_LABEL = {
   idle: "idle",
 };
 const PHASE_COLOR = {
-  en_route_pickup: "#3763E4",
+  en_route_pickup: "#1D4ED8",
   working: "#D97706",
   carrying: "#16A34A",
   idle: "#80858C",
@@ -490,7 +490,7 @@ function renderControlPanel() {
 // ── warehouse map ──────────────────────────────────────────────────────────────
 const ZONE_COLOR = { keepout: "#DC2626", slow: "#D97706" };
 const OBJECT_COLOR = { pallet: "#A16207", forklift: "#CA8A04", cart: "#0891B2", person: "#DB2777", default: "#4A4F57" };
-const ROBOT_FILL = { active: "#16A34A", idle: "#D97706", charging: "#3763E4", cooldown: "#DC2626", halted: "#DC2626", offline: "#80858C" };
+const ROBOT_FILL = { active: "#16A34A", idle: "#D97706", charging: "#1D4ED8", cooldown: "#DC2626", halted: "#DC2626", offline: "#80858C" };
 
 async function loadMap() {
   try {
@@ -585,7 +585,7 @@ function truckGlyph(o, cx, cy, deg) {
   let ribs = "";
   for (let x = -L / 2 + 0.6; x < L / 2 - 0.3; x += 0.6) ribs += `<line x1="${x}" y1="${-h}" x2="${x}" y2="${h}" stroke="#D4D4D8" stroke-width="0.03"/>`;
   return `<g transform="translate(${cx} ${cy}) rotate(${deg})">`
-    + `<rect x="${L / 2 + 0.15}" y="${-h * 0.9}" width="1.8" height="${Wd * 0.9}" rx="0.3" fill="#3763E4"/>`
+    + `<rect x="${L / 2 + 0.15}" y="${-h * 0.9}" width="1.8" height="${Wd * 0.9}" rx="0.3" fill="#1D4ED8"/>`
     + `<rect x="${-L / 2}" y="${-h}" width="${L}" height="${Wd}" rx="0.08" fill="#FAFAFA" stroke="#52525B" stroke-width="0.05"/>`
     + ribs
     + `<rect x="${-L / 2}" y="${-h}" width="0.14" height="${Wd}" fill="#3F3F46"/>`
@@ -639,33 +639,33 @@ function mapStaticLayer(m, W, H, yard, Y) {
       for (const dx of [-1.6, 1.6]) p.push(`<line x1="${cx + dx}" y1="${-yard}" x2="${cx + dx}" y2="0" stroke="#FAFAF9" stroke-width="0.08" stroke-dasharray="0.5 0.3"/>`);
     }
   }
-  p.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#FFFFFF" stroke="#121728" stroke-width="0.06"/>`);
+  p.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#FFFFFF" stroke="#111418" stroke-width="0.06"/>`);
   for (let gx = 2; gx < W; gx += 2) p.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="${H}" stroke="#D5D8D2" stroke-width="0.025"/>`);
   for (let gy = 2; gy < H; gy += 2) p.push(`<line x1="0" y1="${gy}" x2="${W}" y2="${gy}" stroke="#D5D8D2" stroke-width="0.025"/>`);
 
   if (m.dock) {
     const d = m.dock;
-    p.push(`<rect x="${d.x}" y="${Y(d.y + d.h)}" width="${d.w}" height="${d.h}" rx="0.08" fill="#DBE4FB" stroke="#3763E4" stroke-width="0.03" opacity="0.85"/>`);
-    p.push(`<text x="${d.x + d.w / 2}" y="${Y(d.y + d.h) + d.h / 2 + 0.16}" fill="#3763E4" font-size="0.42" text-anchor="middle" opacity="0.95">DOCK</text>`);
+    p.push(`<rect x="${d.x}" y="${Y(d.y + d.h)}" width="${d.w}" height="${d.h}" rx="0.08" fill="#DBE4FB" stroke="#1D4ED8" stroke-width="0.03" opacity="0.85"/>`);
+    p.push(`<text x="${d.x + d.w / 2}" y="${Y(d.y + d.h) + d.h / 2 + 0.16}" fill="#1D4ED8" font-size="0.42" text-anchor="middle" opacity="0.95">DOCK</text>`);
   }
   // Painted drop spots where forklifts leave outbound pallets for the truck.
   for (const [i, l] of (m.dock_lanes || []).entries()) {
-    p.push(`<g><title>${esc(l.id)}</title><rect x="${l.x - 0.7}" y="${Y(l.y) - 0.6}" width="1.4" height="1.2" rx="0.06" fill="#EEF2FF" stroke="#3763E4" stroke-width="0.04" stroke-dasharray="0.16 0.1"/>`);
-    p.push(`<text x="${l.x}" y="${Y(l.y) + 0.12}" fill="#3763E4" font-size="0.34" font-weight="600" text-anchor="middle" opacity="0.6">${i + 1}</text></g>`);
+    p.push(`<g><title>${esc(l.id)}</title><rect x="${l.x - 0.7}" y="${Y(l.y) - 0.6}" width="1.4" height="1.2" rx="0.06" fill="#EEF2FF" stroke="#1D4ED8" stroke-width="0.04" stroke-dasharray="0.16 0.1"/>`);
+    p.push(`<text x="${l.x}" y="${Y(l.y) + 0.12}" fill="#1D4ED8" font-size="0.34" font-weight="600" text-anchor="middle" opacity="0.6">${i + 1}</text></g>`);
   }
   for (const r of m.racks) {
     p.push(`<rect x="${r.x}" y="${Y(r.y + r.h)}" width="${r.w}" height="${r.h}" rx="0.08" fill="#C9CCC6" stroke="#8A8F88" stroke-width="0.035"/>`);
-    p.push(`<text x="${r.x + r.w / 2}" y="${Y(r.y + r.h / 2) + 0.14}" fill="#121728" font-size="0.42" font-weight="600" text-anchor="middle">${esc(r.id)}</text>`);
+    p.push(`<text x="${r.x + r.w / 2}" y="${Y(r.y + r.h / 2) + 0.14}" fill="#111418" font-size="0.42" font-weight="600" text-anchor="middle">${esc(r.id)}</text>`);
   }
   for (const c of (m.charge_stations || [])) {
-    p.push(`<circle cx="${c.x}" cy="${Y(c.y)}" r="0.42" fill="#3763E4" opacity="0.16"/>`);
-    p.push(`<text x="${c.x}" y="${Y(c.y) + 0.16}" fill="#3763E4" font-size="0.5" text-anchor="middle">⚡</text>`);
+    p.push(`<circle cx="${c.x}" cy="${Y(c.y)}" r="0.42" fill="#1D4ED8" opacity="0.16"/>`);
+    p.push(`<text x="${c.x}" y="${Y(c.y) + 0.16}" fill="#1D4ED8" font-size="0.5" text-anchor="middle">⚡</text>`);
   }
   // Named work stations — the pick/drop points missions shuttle between (labelled so the
   // operator can read "Aisle AB → Dock" straight off the floor).
   for (const s of (m.stations || [])) {
-    p.push(`<rect x="${s.x - 0.34}" y="${Y(s.y) - 0.34}" width="0.68" height="0.68" rx="0.1" fill="#DBE4FB" stroke="#3763E4" stroke-width="0.04"/>`);
-    p.push(`<text x="${s.x}" y="${Y(s.y) + 0.5}" fill="#121728" font-size="0.3" font-weight="500" text-anchor="middle">${esc(s.id)}</text>`);
+    p.push(`<rect x="${s.x - 0.34}" y="${Y(s.y) - 0.34}" width="0.68" height="0.68" rx="0.1" fill="#DBE4FB" stroke="#1D4ED8" stroke-width="0.04"/>`);
+    p.push(`<text x="${s.x}" y="${Y(s.y) + 0.5}" fill="#111418" font-size="0.3" font-weight="500" text-anchor="middle">${esc(s.id)}</text>`);
   }
   // Overhead camera rig — Orbital's ground-truth localization. Drawn as a violet camera glyph
   // with a soft coverage halo so it's never mistaken for a robot or a waypoint.
@@ -706,9 +706,9 @@ function mapStaticLayer(m, W, H, yard, Y) {
       ? p.push(`<polyline points="${samples.map((s) => `${s.x},${Y(s.y)}`).join(" ")}" fill="none" stroke="${color}" stroke-width="${width}" ${dash ? `stroke-dasharray="${dash}"` : ""} stroke-linejoin="round" opacity="0.95"/>`)
       : null;
     line(ov.golden?.samples, "#B45309", "0.3 0.15", 0.14);
-    line(ov.run.samples, "#3763E4", null, 0.07);
+    line(ov.run.samples, "#1D4ED8", null, 0.07);
     const end = ov.run.samples[ov.run.samples.length - 1];
-    p.push(`<text x="${end.x}" y="${Y(end.y) - 0.45}" fill="#3763E4" font-size="0.32" font-weight="600" text-anchor="middle">${esc(ov.run.task_key)}</text>`);
+    p.push(`<text x="${end.x}" y="${Y(end.y) - 0.45}" fill="#1D4ED8" font-size="0.32" font-weight="600" text-anchor="middle">${esc(ov.run.task_key)}</text>`);
   }
 
   // Floor cells the cameras see as blocked; the planner routes every robot around these.
@@ -716,7 +716,7 @@ function mapStaticLayer(m, W, H, yard, Y) {
     p.push(`<rect x="${x0}" y="${Y(y1)}" width="${x1 - x0}" height="${y1 - y0}" fill="#4A4F57" fill-opacity="0.32" stroke="#4A4F57" stroke-opacity="0.5" stroke-width="0.02"/>`);
   }
 
-  if (yard && m.dock) p.push(`<line x1="${m.dock.x}" y1="0" x2="${m.dock.x + m.dock.w}" y2="0" stroke="#3763E4" stroke-width="0.14"/>`);
+  if (yard && m.dock) p.push(`<line x1="${m.dock.x}" y1="0" x2="${m.dock.x + m.dock.w}" y2="0" stroke="#1D4ED8" stroke-width="0.14"/>`);
   return p.join("");
 }
 
@@ -808,10 +808,10 @@ function mapLiveLayer(m, H, yard, Y) {
       // falling back to a straight line to the waypoints if no route is published.
       const line = (r.path && r.path.length) ? r.path : r.waypoints;
       const pts = [`${ex.x},${Y(ex.y)}`, ...line.map((w) => `${w.x},${Y(w.y)}`)].join(" ");
-      p.push(`<polyline points="${pts}" fill="none" stroke="#3763E4" stroke-width="0.05" stroke-dasharray="0.25 0.18" opacity="0.9"/>`);
+      p.push(`<polyline points="${pts}" fill="none" stroke="#1D4ED8" stroke-width="0.05" stroke-dasharray="0.25 0.18" opacity="0.9"/>`);
       r.waypoints.forEach((w, i) => {
         const last = i === r.waypoints.length - 1;
-        p.push(`<circle cx="${w.x}" cy="${Y(w.y)}" r="${last ? 0.24 : 0.16}" fill="${last ? "#3763E4" : "#FFFFFF"}" stroke="#3763E4" stroke-width="0.05"/>`);
+        p.push(`<circle cx="${w.x}" cy="${Y(w.y)}" r="${last ? 0.24 : 0.16}" fill="${last ? "#1D4ED8" : "#FFFFFF"}" stroke="#1D4ED8" stroke-width="0.05"/>`);
       });
     }
     // manual jog heading indicator
@@ -822,7 +822,7 @@ function mapLiveLayer(m, H, yard, Y) {
       p.push(`<line x1="${ins.x}" y1="${Y(ins.y)}" x2="${ex.x}" y2="${Y(ex.y)}" stroke="#80858C" stroke-width="0.03" stroke-dasharray="0.12 0.12" opacity="0.85"/>`);
       p.push(`<circle cx="${ins.x}" cy="${Y(ins.y)}" r="0.16" fill="none" stroke="#4A4F57" stroke-width="0.045" opacity="0.85"/>`);
     }
-    if (selected) p.push(`<circle cx="${ex.x}" cy="${Y(ex.y)}" r="0.46" fill="none" stroke="#3763E4" stroke-width="0.07"/>`);
+    if (selected) p.push(`<circle cx="${ex.x}" cy="${Y(ex.y)}" r="0.46" fill="none" stroke="#1D4ED8" stroke-width="0.07"/>`);
     const fill = ROBOT_FILL[r.state] || ROBOT_FILL.offline;
     const isLead = r.fleet_role === "lead";
     const halo = r.state === "active" ? `<circle cx="${ex.x}" cy="${Y(ex.y)}" r="${0.36 + 0.08 * pulse}" fill="${fill}" opacity="${0.1 + 0.1 * pulse}"/>` : "";
@@ -833,9 +833,9 @@ function mapLiveLayer(m, H, yard, Y) {
     }
     p.push(`<circle cx="${ex.x}" cy="${Y(ex.y)}" r="0.24" fill="${fill}" stroke="#FFFFFF" stroke-width="0.06"/>`);
     const hx = ex.x + Math.cos(ex.theta) * 0.4, hy = ex.y + Math.sin(ex.theta) * 0.4;
-    p.push(`<line x1="${ex.x}" y1="${Y(ex.y)}" x2="${hx}" y2="${Y(hy)}" stroke="#121728" stroke-width="0.05"/>`);
+    p.push(`<line x1="${ex.x}" y1="${Y(ex.y)}" x2="${hx}" y2="${Y(hy)}" stroke="#111418" stroke-width="0.05"/>`);
     const label = isLead ? `${r.id}★` : r.id;
-    p.push(`<text x="${ex.x + 0.34}" y="${Y(ex.y) - 0.26}" fill="${isLead ? "#B45309" : "#121728"}" font-size="0.36" font-weight="600" stroke="#FFFFFF" stroke-width="0.08" paint-order="stroke">${esc(label)}</text>`);
+    p.push(`<text x="${ex.x + 0.34}" y="${Y(ex.y) - 0.26}" fill="${isLead ? "#B45309" : "#111418"}" font-size="0.36" font-weight="600" stroke="#FFFFFF" stroke-width="0.08" paint-order="stroke">${esc(label)}</text>`);
     p.push(`</g>`);
   }
   return p.join("");
@@ -1144,7 +1144,7 @@ function renderCalibration() {
 
 // ── alerts ────────────────────────────────────────────────────────────────────
 const SEV_STYLE = { critical: "text-red-700", warning: "text-amber-700", info: "text-sky-700" };
-const SEV_DOT = { critical: "#BE123C", warning: "#D97706", info: "#3763E4" };
+const SEV_DOT = { critical: "#BE123C", warning: "#D97706", info: "#1D4ED8" };
 async function ackAlert(id) {
   const a = state.alerts.find((x) => x.id === id);
   if (!a || a.acknowledged) return;
@@ -1291,8 +1291,8 @@ async function loadBenchmark() {
           <td class="font-medium">${esc(v.vendor)}</td>
           <td class="mono text-ink-mut">${v.robots}</td>
           <td class="mono text-ink-mut">${Number(v.samples).toLocaleString()}</td>
-          <td class="mono" style="color:#3763E4">${v.mean_drift_m.toFixed(3)}</td>
-          <td class="mono" style="color:#3763E4">${v.p95_drift_m.toFixed(3)}</td>
+          <td class="mono" style="color:#1D4ED8">${v.mean_drift_m.toFixed(3)}</td>
+          <td class="mono" style="color:#1D4ED8">${v.p95_drift_m.toFixed(3)}</td>
           <td class="mono text-ink-mut">${fmtSecs(v.mtbd_seconds)}</td>
           <td class="mono text-ink-mut">${v.mean_recovery_latency_seconds == null ? "—" : v.mean_recovery_latency_seconds.toFixed(2) + "s"}</td>
           <td>
@@ -1326,7 +1326,7 @@ async function loadOEMs() {
       const statusColor = OEM_STATUS_COLOR[o.status] || "#4A4F57";
       const readiness = [
         o.control_ready ? `<span style="color:#D97706">control</span>` : `<span class="text-ink-dim">control</span>`,
-        o.monitor_ready ? `<span style="color:#3763E4">monitor</span>` : `<span class="text-ink-dim">monitor</span>`,
+        o.monitor_ready ? `<span style="color:#1D4ED8">monitor</span>` : `<span class="text-ink-dim">monitor</span>`,
       ].join(" · ");
       const row = el(`
         <tr>
