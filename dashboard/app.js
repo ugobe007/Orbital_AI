@@ -46,7 +46,7 @@ const state = {
 // Fleet states, ordered for the overview distribution bar + chips.
 const STATUS_META = [
   { key: "active",   label: "Working",       color: "#16A34A" },
-  { key: "cooldown", label: "Between tasks", color: "#DC2626" },
+  { key: "cooldown", label: "Between tasks", color: "#80858C" },
   { key: "idle",     label: "Idle",          color: "#D97706" },
   { key: "charging", label: "Charging",      color: "#1D4ED8" },
   { key: "halted",   label: "Halted",        color: "#BE123C" },
@@ -114,7 +114,7 @@ function toast(msg, kind = "info") {
 }
 
 const STATE_COLOR = {
-  active: "#16A34A", idle: "#D97706", charging: "#1D4ED8", cooldown: "#DC2626", halted: "#DC2626", offline: "#4A4F57",
+  active: "#16A34A", idle: "#D97706", charging: "#1D4ED8", cooldown: "#80858C", halted: "#DC2626", offline: "#4A4F57",
 };
 const STATE_LABEL = {
   active: "Active", idle: "Idle", charging: "Charging", cooldown: "Task done", halted: "Halted", offline: "Offline",
@@ -125,7 +125,7 @@ const MODE_LABEL = {
 };
 const MODE_STYLE = {
   patrol: "text-ink-mut", visual_nav: "text-azure", manual: "text-cta",
-  charging: "text-azure", halted: "text-red-700", idle: "text-cta", cooldown: "text-red-700",
+  charging: "text-azure", halted: "text-red-700", idle: "text-cta", cooldown: "text-ink-dim",
 };
 // Resolve which scopes a vendor's OEM has unlocked (mirrors the cloud scope guard):
 // unmanaged vendors are permissive; suspended OEMs grant nothing.
@@ -490,7 +490,16 @@ function renderControlPanel() {
 // ── warehouse map ──────────────────────────────────────────────────────────────
 const ZONE_COLOR = { keepout: "#DC2626", slow: "#D97706" };
 const OBJECT_COLOR = { pallet: "#A16207", forklift: "#CA8A04", cart: "#0891B2", person: "#DB2777", default: "#4A4F57" };
-const ROBOT_FILL = { active: "#16A34A", idle: "#D97706", charging: "#1D4ED8", cooldown: "#DC2626", halted: "#DC2626", offline: "#80858C" };
+const ROBOT_FILL = { active: "#16A34A", idle: "#D97706", charging: "#1D4ED8", cooldown: "#80858C", halted: "#DC2626", offline: "#80858C" };
+// Visual priority on the map: 1 needs attention (or selected), 2 working, 3 background.
+// Stops that release themselves (demo, auto re-converge) are background, not alarms.
+const SELF_RELEASING = new Set(["DEMO_STOP", "AUTO_ESTOP"]);
+function robotTier(r) {
+  if (r.id === state.selectedRobot) return 1;
+  if (r.state === "halted" && !SELF_RELEASING.has(r.error_code)) return 1;
+  if (r.state === "active") return 2;
+  return 3;
+}
 
 async function loadMap() {
   try {
@@ -671,8 +680,9 @@ function mapStaticLayer(m, W, H, yard, Y) {
   // with a soft coverage halo so it's never mistaken for a robot or a waypoint.
   for (const cam of (m.cameras || [])) {
     const cov = cam.coverage_m || 4.0;
-    p.push(`<circle cx="${cam.x}" cy="${Y(cam.y)}" r="${cov}" fill="#6D28D9" opacity="0.04"/>`);
-    p.push(`<circle cx="${cam.x}" cy="${Y(cam.y)}" r="${cov}" fill="none" stroke="#6D28D9" stroke-width="0.02" stroke-dasharray="0.2 0.22" opacity="0.6"/>`);
+    // Coverage stays in the background so robots read first.
+    p.push(`<circle cx="${cam.x}" cy="${Y(cam.y)}" r="${cov}" fill="#6D28D9" opacity="0.025"/>`);
+    p.push(`<circle cx="${cam.x}" cy="${Y(cam.y)}" r="${cov}" fill="none" stroke="#6D28D9" stroke-width="0.02" stroke-dasharray="0.2 0.22" opacity="0.22"/>`);
     p.push(`<g transform="translate(${cam.x},${Y(cam.y)})">`);
     p.push(`<rect x="-0.26" y="-0.19" width="0.52" height="0.38" rx="0.08" fill="#F3F0FF" stroke="#6D28D9" stroke-width="0.045"/>`);
     p.push(`<circle cx="0" cy="0" r="0.11" fill="none" stroke="#6D28D9" stroke-width="0.05"/>`);
@@ -825,8 +835,10 @@ function mapLiveLayer(m, H, yard, Y) {
     if (selected) p.push(`<circle cx="${ex.x}" cy="${Y(ex.y)}" r="0.46" fill="none" stroke="#1D4ED8" stroke-width="0.07"/>`);
     const fill = ROBOT_FILL[r.state] || ROBOT_FILL.offline;
     const isLead = r.fleet_role === "lead";
+    const tier = robotTier(r);
     const halo = r.state === "active" ? `<circle cx="${ex.x}" cy="${Y(ex.y)}" r="${0.36 + 0.08 * pulse}" fill="${fill}" opacity="${0.1 + 0.1 * pulse}"/>` : "";
-    p.push(`<g data-robot="${esc(r.id)}" style="cursor:pointer">`);
+    p.push(`<g data-robot="${esc(r.id)}" data-tier="${tier}" style="cursor:pointer"${tier === 3 ? ' opacity="0.42"' : ""}>`);
+    if (tier === 1 && r.state === "halted") p.push(`<circle cx="${ex.x}" cy="${Y(ex.y)}" r="${0.4 + 0.05 * pulse}" fill="none" stroke="#DC2626" stroke-width="0.07" opacity="0.85"/>`);
     p.push(halo);
     if (isLead) {
       p.push(`<circle cx="${ex.x}" cy="${Y(ex.y)}" r="0.34" fill="none" stroke="#B45309" stroke-width="0.06"/>`);
@@ -835,7 +847,8 @@ function mapLiveLayer(m, H, yard, Y) {
     const hx = ex.x + Math.cos(ex.theta) * 0.4, hy = ex.y + Math.sin(ex.theta) * 0.4;
     p.push(`<line x1="${ex.x}" y1="${Y(ex.y)}" x2="${hx}" y2="${Y(hy)}" stroke="#111418" stroke-width="0.05"/>`);
     const label = isLead ? `${r.id}★` : r.id;
-    p.push(`<text x="${ex.x + 0.34}" y="${Y(ex.y) - 0.26}" fill="${isLead ? "#B45309" : "#111418"}" font-size="0.36" font-weight="600" stroke="#FFFFFF" stroke-width="0.08" paint-order="stroke">${esc(label)}</text>`);
+    const ink = tier === 3 ? "#80858C" : isLead ? "#B45309" : tier === 1 ? "#111418" : "#3A3F46";
+    p.push(`<text x="${ex.x + 0.34}" y="${Y(ex.y) - 0.26}" fill="${ink}" font-size="${tier === 1 ? 0.38 : 0.34}" font-weight="${tier === 1 ? 700 : tier === 2 ? 600 : 500}" stroke="#FFFFFF" stroke-width="0.08" paint-order="stroke">${esc(label)}</text>`);
     p.push(`</g>`);
   }
   return p.join("");
