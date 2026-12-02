@@ -314,3 +314,38 @@ def test_people_step_out_of_a_honking_forklifts_way():
         assert math.hypot(p.x - horn.cx, p.y - horn.cy) >= 2.5     # clear of the forks' swing
     finally:
         worker_store.clear()
+
+
+def test_forklifts_never_drive_through_a_pallet_on_the_floor():
+    """Pallets waiting at a rack face or a dock lane are solid: other forklifts stop short of
+    them or go round. A forklift's own pallet (on its forks, or just set down) doesn't count."""
+    for seed in (3, 7, 11):
+        sim = SimObjects(seed=seed)
+        for _ in range(1600):
+            sim.batch(0.25)
+            for f in sim.forklifts:
+                for pid, x, y in sim._pallets_in_way(f):
+                    assert f.box.dist(x, y) >= objects_mod.PALLET_SIZE["length"] / 2, (seed, f.id, pid)
+        assert sim.shipped >= 8
+
+
+def test_robots_give_way_to_forklifts():
+    """A robot never steps closer to a forklift's footprint once inside the keep distance."""
+    import asyncio
+
+    from orbital_cloud import simulator
+    from orbital_cloud.models import Pose
+    from orbital_cloud.store import store
+    simulator.prime()
+    rid = sorted(store.robots)[0]
+    r = store.robots[rid]
+    f = simulator.sim_objects.forklifts[0]
+    object_store.ingest(FAC, simulator.sim_objects.batch(0.0))
+    box = objects_mod.forklift_box(f.x, f.y, f.yaw, objects_mod.FORKLIFT_SIZE["length"], objects_mod.FORKLIFT_SIZE["width"])
+    before = r.pose_external.model_copy(update={"x": box.cx + box.hl + 0.5, "y": box.cy})
+    r.pose_external = before.model_copy(update={"x": before.x - 0.3})        # a step toward it
+    simulator._yield_to_vehicles(r, before)
+    assert r.pose_external.x == before.x                                     # taken back
+    r.pose_external = before.model_copy(update={"x": before.x + 0.3})        # a step away
+    simulator._yield_to_vehicles(r, before)
+    assert r.pose_external.x == before.x + 0.3

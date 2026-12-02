@@ -25,7 +25,7 @@ from . import pathing, persistence
 from .config import LEAD_COUNT, SEQUENCE_PERIOD_S, SEQUENCE_THEMES, WAREHOUSE, settings
 from .events import hub
 from .kpis import kpis
-from .objects import object_store, objects_message, sim_objects, vehicle_speed_cap
+from .objects import object_store, objects_message, sim_objects, vehicle_boxes, vehicle_speed_cap
 from .models import (
     AlertIn,
     AlertSeverity,
@@ -385,6 +385,36 @@ def _drive_to_goal(robot: RobotRuntime, dt: float, goal: tuple[float, float]) ->
     return False
 
 
+VEHICLE_KEEP_M = 0.6   # a robot never closes to within this of a forklift's footprint (forks included)
+VEHICLE_REROUTE_S = 2.0
+_vehicle_wait: dict[str, float] = {}
+
+
+def _yield_to_vehicles(robot: RobotRuntime, before) -> None:
+    """Robots give way to forklifts: a step that would close on a forklift's footprint is
+    taken back, so the robot waits until the forklift has passed. Moving away is always fine."""
+    if not settings.sim_objects:
+        return
+    x, y = robot.pose_external.x, robot.pose_external.y
+    boxes = vehicle_boxes()
+    for _, box in boxes:
+        d = box.dist(x, y)
+        if d < VEHICLE_KEEP_M and d < box.dist(before.x, before.y) - 1e-6:
+            robot.pose_external = before
+            waited = _vehicle_wait.get(robot.id, 0.0) + 1.0 / max(0.5, settings.sim_tick_hz)
+            _vehicle_wait[robot.id] = waited
+            # A forklift that isn't clearing the way (loading, parked, waiting itself): after a
+            # short wait, route around it instead of waiting on it.
+            if waited >= VEHICLE_REROUTE_S and robot.route_goal is not None:
+                avoid = [b.bounds(VEHICLE_KEEP_M + 0.3) for _, b in boxes]
+                route = pathing.plan((before.x, before.y), robot.route_goal, robot.vendor, avoid=avoid)
+                if route:
+                    robot.route = route
+                _vehicle_wait[robot.id] = 0.0
+            return
+    _vehicle_wait.pop(robot.id, None)
+
+
 def _clear_route(robot: RobotRuntime) -> None:
     robot.route = []
     robot.route_goal = None
@@ -584,6 +614,7 @@ async def _tick(dt: float) -> list[AlertIn]:
                     continue
 
         if robot.state == RobotState.ACTIVE:
+            before = robot.pose_external
             if robot.nav_queue:
                 _advance_nav(robot, dt)          # operator waypoint via visual control
             elif robot.manual_heading is not None:
@@ -601,6 +632,7 @@ async def _tick(dt: float) -> list[AlertIn]:
                         _begin_work(robot)       # arrived at pickup → perform the task here
                     else:
                         _complete_task(robot)    # dropped off → hand off + red cooldown pause
+            _yield_to_vehicles(robot, before)
             robot.battery_pct = max(0.0, robot.battery_pct - 0.05)
             if robot.battery_pct < 15.0:
                 robot.state = RobotState.CHARGING

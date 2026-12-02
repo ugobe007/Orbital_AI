@@ -194,6 +194,7 @@ TRUCK_GAP_S = (12.0, 20.0)  # yard time between trucks
 PERSON_STOP_M = 0.7
 ROBOT_STOP_M = 0.5
 FORKLIFT_GAP_M = 0.3
+PALLET_GAP_M = 0.15       # forks and body keep this clear of a pallet that isn't theirs
 SLOW_NEAR_M = 2.5
 CREEP_MPS = 0.45
 DETOUR_AFTER_S = 1.5        # blocked this long: plan a way around whatever is in the way
@@ -215,6 +216,8 @@ class _Forklift:
         self.id, self.x, self.y, self.yaw = fid, x, y, 0.0
         self.vx = self.vy = 0.0
         self.phase = "idle"           # idle | to_pick | lifting | holding | to_dock | lowering
+        self.job_blocked_s = 0.0      # time blocked on the current pick or drop, across backing off
+        self.last_drop: Optional[str] = None   # pallet it just set down, until the forks are clear
         self.route: list[tuple[float, float]] = []
         self.pick: Optional[tuple[str, float, float, float, float]] = None
         self.lane: Optional[tuple[str, float, float]] = None
@@ -339,9 +342,27 @@ class SimObjects:
         self.pallets[pid] = {"x": x, "y": y, "yaw": 0.0, "state": state, "since": self.t}
         return pid
 
+    def _pallets_in_way(self, f: _Forklift) -> list[tuple[str, float, float]]:
+        """Pallets standing on the floor that this forklift must not drive through: everyone
+        else's, waiting at a rack face or a dock lane (not its own, not one a truck is taking)."""
+        mine = {f.pallet, f.last_drop}
+        out = [(pid, p["x"], p["y"]) for pid, p in self.pallets.items()
+               if pid not in mine and p["state"] in ("ready", "delivered")]
+        if f.last_drop in self.pallets and f.box.dist(self.pallets[f.last_drop]["x"], self.pallets[f.last_drop]["y"]) >= 0.6:
+            f.last_drop = None          # forks are clear of the pallet it set down: it's just a pallet now
+        return out
+
     def _route(self, f: _Forklift, goal: tuple[float, float], avoid=()) -> list[tuple[float, float]]:
         from .pathing import plan  # lazy: pathing pulls in zones + occupancy
         return (plan((f.x, f.y), goal, avoid=avoid) if avoid else []) or plan((f.x, f.y), goal) or [goal]
+
+    def _pallet_rects(self, f: _Forklift, park: tuple[float, float]) -> list[tuple[float, float, float, float]]:
+        """Floor pallets to route around, padded for the forklift's half-width and a gap; not
+        one sitting on ``park`` (the forklift is going there)."""
+        pad = PALLET_SIZE["length"] / 2 + FORKLIFT_SIZE["width"] / 2 + PALLET_GAP_M
+        return [(x - pad, y - pad, x + pad, y + pad) for _, x, y in self._pallets_in_way(f)
+                if math.hypot(x - park[0], y - park[1]) > pad + 0.2
+                and math.hypot(x - f.x, y - f.y) > pad]
 
     def _approach(self, f: _Forklift, park: tuple[float, float],
                   face: tuple[float, float], avoid=()) -> list[tuple[float, float]]:
@@ -354,7 +375,11 @@ class SimObjects:
     def _assign(self, f: _Forklift, avoid_face: Optional[str] = None) -> None:
         taken = {o.pick[0] for o in self.forklifts
                  if o is not f and o.pick and o.phase in ("to_pick", "lifting", "holding")}
-        free = [p for p in PICK_FACES if p[0] not in taken and p[0] != avoid_face] or PICK_FACES
+        # A new pallet never appears under another forklift (or a person or robot) passing by.
+        occupied = lambda p: any(o.box.dist(p[1], p[2]) < 1.0 for o in self.forklifts if o is not f) or \
+            any(math.hypot(x - p[1], y - p[2]) < 0.9 for _, _, x, y in self._others())
+        free = [p for p in PICK_FACES if p[0] not in taken and p[0] != avoid_face and not occupied(p)] or \
+            [p for p in PICK_FACES if p[0] not in taken and p[0] != avoid_face] or PICK_FACES
         f.pick = self.rng.choice(free)
         _, px, py, sx, sy = f.pick
         if avoid_face and f.pallet:
@@ -393,6 +418,10 @@ class SimObjects:
             d = after.dist(x, y)
             if d < stop and d <= before.dist(x, y) + 1e-3:
                 return f"{kind} {oid}"
+        for pid, x, y in self._pallets_in_way(f):
+            d = after.dist(x, y)
+            if d < PALLET_SIZE["length"] / 2 + PALLET_GAP_M and d <= before.dist(x, y) + 1e-3:
+                return f"pallet {pid}"
         for o in self.forklifts:
             if o is f:
                 continue
@@ -438,6 +467,8 @@ class SimObjects:
             return
         park, face = f.target
         rects = self._obstacles_near(f, park)
+        if (f.blocked_by or "").startswith("pallet"):
+            rects = [*rects, *self._pallet_rects(f, park)]   # a pallet in the aisle: take another
         if rects:
             f.detour_at = self.t
             f.route = self._approach(f, park, face, avoid=rects)
@@ -522,7 +553,7 @@ class SimObjects:
     def _redispatch(self, f: _Forklift) -> None:
         """Someone has been standing in the way too long: go for a different pick, or to a
         different dock lane, the way a dispatcher would rather than leave the forklift idle."""
-        f.blocked_s, f.detour_at = 0.0, self.t
+        f.blocked_s, f.detour_at, f.job_blocked_s = 0.0, self.t, 0.0
         if f.phase == "to_pick" and f.pick:
             self._assign(f, avoid_face=f.pick[0])
         elif f.phase == "to_dock" and f.lane:
@@ -553,15 +584,17 @@ class SimObjects:
         f.x, f.y, f.yaw, f.route = saved
         f.vx = f.vy = 0.0
         f.blocked_s += dt
+        f.job_blocked_s += dt          # not reset by backing away: the job itself is stuck
         f.blocked_by = hit
         if f.blocked_s >= DETOUR_AFTER_S and self._should_detour(f):
             o = next((o for o in self.forklifts if o.id == hit), None)
-            if o is None and f.blocked_s >= REDISPATCH_AFTER_S:
+            if o is None and (f.blocked_s >= REDISPATCH_AFTER_S or f.job_blocked_s >= REDISPATCH_AFTER_S):
                 self._redispatch(f)
             elif o is None:
                 # Someone inside the circle the forks sweep pins a forklift that needs to turn:
                 # back away from them in a straight line, then route around.
-                who = next(((x, y) for kind, oid, x, y in self._others() if f"{kind} {oid}" == hit), None)
+                who = next(((x, y) for kind, oid, x, y in self._others() if f"{kind} {oid}" == hit), None) or \
+                    next(((x, y) for pid, x, y in self._pallets_in_way(f) if f"pallet {pid}" == hit), None)
                 if who and f.blocked_s >= GIVE_WAY_AFTER_S and self.t - f.detour_at >= 3.0:
                     f.detour_at = self.t
                     self._make_room(f, *who)
@@ -581,7 +614,7 @@ class SimObjects:
             self._assign(f)
         elif f.phase == "to_pick":
             if self._drive(f, dt):
-                f.phase, f.wait = "lifting", LIFT_S
+                f.phase, f.wait, f.job_blocked_s = "lifting", LIFT_S, 0.0
         elif f.phase in ("lifting", "holding"):
             f.wait -= dt
             if f.wait <= 0:
@@ -594,12 +627,13 @@ class SimObjects:
                     f.phase, f.reverse_m = "to_dock", BACK_OUT_M[0]
         elif f.phase == "to_dock":
             if self._drive(f, dt):
-                f.phase, f.wait = "lowering", LIFT_S
+                f.phase, f.wait, f.job_blocked_s = "lowering", LIFT_S, 0.0
         elif f.phase == "lowering":
             f.wait -= dt
             if f.wait <= 0:
                 p = self.pallets[f.pallet]
                 p.update(state="delivered", since=self.t, lane=f.lane[0], x=f.lane[1], y=f.lane[2])
+                f.last_drop = f.pallet
                 f.pallet, f.lane, f.pick, f.target = None, None, None, None
                 f.phase, f.reverse_m = "idle", BACK_OUT_M[1]
         self._carry(f)
