@@ -129,7 +129,10 @@ def test_forklifts_carry_pallets_to_the_dock_and_trucks_take_them():
     assert len(delivered) >= 5
     assert all(o.y > 14 and 12 <= o.x <= 18 for o in delivered.values())
     # Trucks back up to the dock door, load what's waiting and leave, so the dock never jams.
-    assert sim.trucks_loaded >= 3 and sim.shipped >= 10
+    # Five minutes from a standing start: forklifts turn at full lock about the front axle,
+    # back straight out of rack faces and take the dock one at a time, so about one pallet a
+    # minute ships (roughly 45 moves an hour per forklift, already brisk for a real one).
+    assert sim.trucks_loaded >= 3 and sim.shipped >= 5
     assert min(truck_y) == pytest.approx(16 + objects_mod.TRAILER_SIZE["length"] / 2)
     live = [o for o in sim.batch(0.25).objects if o.label == "pallet" and o.activity.startswith("Delivered")]
     assert len(live) <= 3
@@ -367,3 +370,87 @@ def test_pallets_never_teleport():
             ready_faces = [p.get("face") for p in sim.pallets.values() if p["state"] == "ready"]
             assert len(ready_faces) == len(set(ready_faces)), "two pallets on one rack face"
         assert sim.shipped >= 5
+
+
+def test_a_forklift_turns_about_its_front_axle():
+    """Rear-wheel steering: at full lock the front axle stays put and the tail swings round."""
+    from orbital_cloud.objects import PIVOT_M, _Forklift
+    f = _Forklift("f", 12.0, 8.0)
+    axle = f.pivot
+    f.turn_to(math.pi / 2)
+    assert f.pivot == pytest.approx(axle)
+    assert (f.x, f.y) == pytest.approx((axle[0], axle[1] - PIVOT_M))
+
+
+def test_planned_routes_only_turn_where_the_forklift_fits():
+    """Every turn on a planned route has room for the whole footprint all the way round, and
+    every straight leg keeps it clear of racks and walls; it reaches a narrow rack aisle by
+    driving straight in, not by turning inside it."""
+    from orbital_cloud import forklift_path
+    from orbital_cloud.objects import STATIC_MARGIN_M, _line_clear, _turn_clear
+    cases = [((14.45, 2.125), 0.0, (19.875, 5.125), math.pi),        # into the Rack G aisle
+             ((18.98, 5.125), math.pi, (15.125, 12.8), math.pi / 2),  # Rack G out to the dock
+             ((12.78, 10.125), math.pi, (8.875, 8.125), math.pi)]     # Rack F round to Rack E
+    for start, yaw, goal, gyaw in cases:
+        route = forklift_path.plan(start, yaw, goal, gyaw)
+        assert route, (start, goal)
+        pos, heading = start, yaw
+        for w in route:
+            if w.yaw is not None:
+                # The turn as the forklift makes it (``_Forklift.drive``): in the planned direction.
+                err = (w.yaw - heading + math.pi) % (2 * math.pi) - math.pi
+                need = err if (w.spin == 0 or err * w.spin >= 0) else err + w.spin * 2 * math.pi
+                assert _turn_clear(pos, heading, heading + need, STATIC_MARGIN_M - 0.02), (start, goal, w)
+                heading = w.yaw
+                continue
+            d = math.hypot(w[0] - pos[0], w[1] - pos[1])
+            if d > 1e-6:
+                bearing = math.atan2(w[1] - pos[1], w[0] - pos[0])
+                drive_yaw = bearing + (math.pi if w.rev else 0.0)
+                # Straight on the heading it already has (no unplanned turn), clear all the way.
+                assert abs((drive_yaw - heading + math.pi) % (2 * math.pi) - math.pi) < math.radians(15), (start, goal, w)
+                assert _line_clear(pos, heading, -d if w.rev else d, STATIC_MARGIN_M - 0.05), (start, goal, w)
+            pos = (w[0], w[1])
+        assert math.hypot(pos[0] - goal[0], pos[1] - goal[1]) < 0.2 and \
+            abs((heading - gyaw + math.pi) % (2 * math.pi) - math.pi) < 1e-6
+
+
+def test_forklifts_never_touch_a_rack_or_a_wall():
+    """Body, forks and load stay clear of racks and walls, turning included, with the crowd on
+    the floor; and every route comes from the forklift planner."""
+    import random
+
+    from orbital_cloud.objects import static_clearance
+    from orbital_cloud.workers import SimCrowd, worker_store
+
+    random.seed(11)
+    worker_store.clear()
+    crowd, sim = SimCrowd(), SimObjects(seed=11)
+    crowd.spawn(8)
+    now, dt = 1_000_000.0, 0.2
+    worst = 99.0
+    try:
+        for _ in range(int(480 / dt)):
+            now += dt
+            crowd.tick(dt, now=now, horns=sim.horns())
+            people = [(w.id, w.pose.x, w.pose.y) for w in worker_store.list(now)]
+            sim.batch(dt, people=people)
+            worst = min(worst, *(static_clearance(f.box) for f in sim.forklifts))
+    finally:
+        worker_store.clear()
+    assert worst >= 0.0
+    assert sim.forced_moves == 0 and sim.fallback_routes == 0
+    assert sim.shipped >= 5
+
+
+def test_the_dock_is_one_forklift_at_a_time():
+    """The dock lanes are closer than a forklift's tail swing: only one forklift carries to the
+    dock or sets down there at a time; the other holds its pallet at the rack."""
+    sim = SimObjects(seed=4)
+    held = False
+    for _ in range(int(600 / 0.25)):
+        sim.batch(0.25)
+        working = [f for f in sim.forklifts if f.phase in ("to_dock", "lowering")]
+        assert len(working) <= 1
+        held = held or any(f.phase == "holding" and "dock to clear" in f.activity for f in sim.forklifts)
+    assert held and sim.shipped >= 5
