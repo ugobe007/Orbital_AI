@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -106,14 +108,52 @@ app.include_router(inbox.router)
 plugins.load(app)
 
 
+@app.middleware("http")
+async def _note_viewers(request, call_next):
+    """Anyone using the dashboard or the API keeps the simulated floor running (see
+    ``EventHub.watched``). Fly's health check and the marketing site don't."""
+    p = request.url.path
+    if p.startswith(("/api/", "/app", "/plugins/", "/v1/")):
+        hub.touch()
+    return await call_next(request)
+
+
+_STARTED = time.time()
+
+
+def _rss_mb() -> Optional[float]:
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except OSError:
+        pass
+    return None
+
+
 @app.get("/health")
 async def health() -> dict:
+    """Liveness for Fly, plus what an operator needs to see the demo is healthy: is the floor
+    ticking (or paused with nobody watching), has a tick failed, memory, viewers."""
+    from .simulator import loop_stats
+    now = time.time()
+    sim = None
+    if settings.simulator_enabled:
+        sim = {"paused": loop_stats["paused"], "ticks": loop_stats["ticks"], "errors": loop_stats["errors"],
+               "last_error": loop_stats["last_error"],
+               "since_last_tick_s": None if not loop_stats["last_tick"] else round(now - loop_stats["last_tick"], 1)}
     return {
         "ok": True,
         "version": __version__,
         "facility": settings.facility_id,
         "robots": len(store.robots),
         "simulator": settings.simulator_enabled,
+        "uptime_s": round(now - _STARTED),
+        "memory_mb": _rss_mb(),
+        "viewers": len(hub._clients),  # noqa: SLF001
+        "idle_s": round(now - hub.last_seen),
+        "floor": sim,
     }
 
 

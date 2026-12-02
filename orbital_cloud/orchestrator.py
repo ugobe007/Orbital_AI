@@ -365,6 +365,9 @@ async def run() -> None:
     interval = max(1.0, settings.orchestrator_interval_s)
     last_actions: tuple = ()
     while True:
+        if not hub.watched:          # the floor is paused: nothing new to supervise
+            await asyncio.sleep(interval)
+            continue
         try:
             status = orchestrator.evaluate()
             await orchestrator.refresh_narrative()

@@ -449,6 +449,8 @@ class SimObjects:
     the same planner the robots use."""
 
     def __init__(self, seed: int = 7) -> None:
+        from . import forklift_path
+        forklift_path._table()   # about a second, once: at start-up, not in the middle of a tick
         self._stages: dict = {}
         self.forced_moves = 0          # moves let through into a rack or wall (should stay 0)
         self.fallback_routes = 0       # routes the forklift planner couldn't make (should stay 0)

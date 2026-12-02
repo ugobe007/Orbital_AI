@@ -31,6 +31,7 @@ _DIRS = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]  
 TURN_COST_M = 0.9       # 45 degrees in place takes about as long as driving 0.9 m
 REVERSE_COST = 1.6      # drivers prefer forwards, but reverse out of tight spots
 MAX_EXPAND = 40_000
+stats = {"expanded": 0}   # states the last plan() looked at (for budgeting and the soak)
 
 Rect = tuple[float, float, float, float]
 
@@ -116,7 +117,7 @@ def _blocked_cells(avoid: Sequence[Rect], polys, seen: frozenset) -> set[int]:
 
 
 def plan(start: tuple[float, float], start_yaw: float, goal: tuple[float, float], goal_yaw: Optional[float],
-         avoid: Sequence[Rect] = (), solids: Sequence = ()) -> Optional[list[Wp]]:
+         avoid: Sequence[Rect] = (), solids: Sequence = (), max_expand: int = MAX_EXPAND) -> Optional[list[Wp]]:
     """Front-axle waypoints from ``start`` (heading ``start_yaw``) to ``goal``, arriving with
     heading ``goal_yaw`` (a multiple of 45 degrees, or None for any). ``solids`` are
     ``(objects.Box, gap)`` pairs the whole forklift keeps ``gap`` from, turning included: a
@@ -165,6 +166,12 @@ def plan(start: tuple[float, float], start_yaw: float, goal: tuple[float, float]
     def h(cid: int) -> float:
         x, y = _center(cid // _ROWS, cid % _ROWS)
         return math.hypot(x - gx, y - gy)
+
+    # Somebody or something standing on the goal: no route, and no need to search the whole
+    # floor to find that out.
+    if gh is not None and not solid_ok(g_id, gh * 3):
+        stats["expanded"] = 0
+        return None
 
     # Where the forklift can start from: squared up to a 45-degree heading where it stands, or
     # after a short straight move forward or back if it can't turn right here.
@@ -225,7 +232,8 @@ def plan(start: tuple[float, float], start_yaw: float, goal: tuple[float, float]
             end = st
             break
         n += 1
-        if n > MAX_EXPAND:
+        if n > max_expand:
+            stats["expanded"] = n
             return None
         ci, cj = divmod(cid, _ROWS)
         dx, dy = _DIRS[hd]
@@ -248,6 +256,7 @@ def plan(start: tuple[float, float], start_yaw: float, goal: tuple[float, float]
                 dist[nst] = nd
                 came[nst] = (st, kind)
                 heapq.heappush(heap, (nd + h(nst // 8), nd, nst))
+    stats["expanded"] = n
     if end is None:
         return None
     # Walk back, then turn the moves into legs: straight runs and turns in place.
