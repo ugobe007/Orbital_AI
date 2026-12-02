@@ -149,6 +149,10 @@ def test_recorder_caps_a_run_left_open(monkeypatch):
 def test_simulator_records_station_to_station_legs(monkeypatch):
     clock = [time.time()]
     monkeypatch.setattr(time, "time", lambda: clock[0])
+    # This checks run recording and scoring. Robots giving way to each other (covered in
+    # test_pathing) adds trip-to-trip variance that makes a 'pass' verdict a matter of luck in
+    # 5 simulated minutes, so it is switched off here.
+    monkeypatch.setattr(simulator, "_yield_to_robots", lambda robot, before: None)
     simulator.prime()
 
     async def go():

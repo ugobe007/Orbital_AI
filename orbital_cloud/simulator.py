@@ -415,6 +415,46 @@ def _yield_to_vehicles(robot: RobotRuntime, before) -> None:
     _vehicle_wait.pop(robot.id, None)
 
 
+ROBOT_GAP_M = 0.6          # robots keep their centres this far apart
+ROBOT_REROUTE_S = 2.0
+_robot_wait: dict[str, float] = {}
+
+
+def _yield_to_robots(robot: RobotRuntime, before) -> None:
+    """Robots don't drive through each other: a step that closes on another robot inside
+    ROBOT_GAP_M is taken back. After a short wait the robot routes around; when two block each
+    other, the higher id backs off a little so the other can pass."""
+    x, y = robot.pose_external.x, robot.pose_external.y
+    for other in store.robots.values():
+        if other is robot:
+            continue
+        ox, oy = other.pose_external.x, other.pose_external.y
+        d = math.hypot(x - ox, y - oy)
+        if d < ROBOT_GAP_M and d < math.hypot(before.x - ox, before.y - oy) - 1e-6:
+            robot.pose_external = before
+            waited = _robot_wait.get(robot.id, 0.0) + 1.0 / max(0.5, settings.sim_tick_hz)
+            _robot_wait[robot.id] = waited
+            # Most meetings clear by waiting a moment; re-route only when they don't (a new
+            # path makes the run deviate from its golden one).
+            if waited >= ROBOT_REROUTE_S and robot.route_goal is not None and int(waited * 10) % 20 == 0:
+                pad = ROBOT_GAP_M
+                avoid = [(o.pose_external.x - pad, o.pose_external.y - pad, o.pose_external.x + pad, o.pose_external.y + pad)
+                         for o in store.robots.values() if o is not robot
+                         and math.hypot(o.pose_external.x - before.x, o.pose_external.y - before.y) < 3.0]
+                route = pathing.plan((before.x, before.y), robot.route_goal, robot.vendor, avoid=avoid)
+                if route:
+                    robot.route = route
+            if waited >= 4.0 and robot.id > other.id and _robot_wait.get(other.id, 0.0) > 0:
+                # Face to face: the higher id steps straight back so the other can get by.
+                bx, by = before.x - (ox - before.x) / max(d, 1e-6) * 0.25, before.y - (oy - before.y) / max(d, 1e-6) * 0.25
+                if not pathing._point_blocked(bx, by) and not (
+                        settings.sim_objects and any(b.dist(bx, by) < VEHICLE_KEEP_M for _, b in vehicle_boxes())):
+                    robot.pose_external = before.model_copy(update={"x": bx, "y": by})
+                    robot.route = []          # replan from the new spot
+            return
+    _robot_wait.pop(robot.id, None)
+
+
 def _clear_route(robot: RobotRuntime) -> None:
     robot.route = []
     robot.route_goal = None
@@ -633,6 +673,7 @@ async def _tick(dt: float) -> list[AlertIn]:
                     else:
                         _complete_task(robot)    # dropped off → hand off + red cooldown pause
             _yield_to_vehicles(robot, before)
+            _yield_to_robots(robot, before)
             robot.battery_pct = max(0.0, robot.battery_pct - 0.05)
             if robot.battery_pct < 15.0:
                 robot.state = RobotState.CHARGING
