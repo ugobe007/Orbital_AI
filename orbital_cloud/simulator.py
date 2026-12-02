@@ -416,6 +416,7 @@ def _yield_to_vehicles(robot: RobotRuntime, before) -> None:
 
 
 ROBOT_GAP_M = 0.6          # robots keep their centres this far apart
+ROBOT_REROUTE_S = 2.0
 _robot_wait: dict[str, float] = {}
 
 
@@ -433,7 +434,9 @@ def _yield_to_robots(robot: RobotRuntime, before) -> None:
             robot.pose_external = before
             waited = _robot_wait.get(robot.id, 0.0) + 1.0 / max(0.5, settings.sim_tick_hz)
             _robot_wait[robot.id] = waited
-            if waited >= VEHICLE_REROUTE_S and robot.route_goal is not None and int(waited * 10) % 20 == 0:
+            # Most meetings clear by waiting a moment; re-route only when they don't (a new
+            # path makes the run deviate from its golden one).
+            if waited >= ROBOT_REROUTE_S and robot.route_goal is not None and int(waited * 10) % 20 == 0:
                 pad = ROBOT_GAP_M
                 avoid = [(o.pose_external.x - pad, o.pose_external.y - pad, o.pose_external.x + pad, o.pose_external.y + pad)
                          for o in store.robots.values() if o is not robot
