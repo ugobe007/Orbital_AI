@@ -83,3 +83,18 @@ def test_a_start_against_a_rack_corner_does_not_snap_across_it():
         for i in range(41):
             x, y = ax + (bx - ax) * i / 40, ay + (by - ay) * i / 40
             assert not (10.0 < x < 11.2 and 9.0 < y < 14.0)     # rack F
+
+
+def test_robots_do_not_drive_through_each_other():
+    """Robots take back a step that would close on another robot inside ROBOT_GAP_M, route
+    around after a short wait, and the higher id backs off when two are face to face."""
+    simulator.prime()
+    bad = 0
+    ticks = 600
+    for _ in range(ticks):
+        asyncio.run(simulator._tick(0.2))
+        rs = list(store.robots.values())
+        if any(math.hypot(a.pose_external.x - b.pose_external.x, a.pose_external.y - b.pose_external.y) < 0.35
+               for i, a in enumerate(rs) for b in rs[i + 1:]):
+            bad += 1
+    assert bad / ticks < 0.03, f"robots overlapping in {bad} of {ticks} ticks"
