@@ -412,8 +412,10 @@ def _new_sequence() -> None:
             continue
         if robot.nav_queue or robot.manual_heading is not None:
             continue
-        if robot.error_code == "E_STOP":
-            continue
+        if robot.error_code in ("E_STOP", DEMO_STOP):
+            continue          # a commanded stop keeps its own clock; a new theme won't lift it
+        if (robot.current_task or "").startswith("Pingcast:"):
+            continue          # obeying a Pingcast call (waiting at the supervisor, docked)
         if robot.mission_phase == "carrying" and robot.state == RobotState.ACTIVE:
             continue          # finish the delivery; the new theme starts at its next assignment
         robot.error_code = None
