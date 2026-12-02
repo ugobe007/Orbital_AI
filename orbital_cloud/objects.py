@@ -141,6 +141,35 @@ def forklift_box(x: float, y: float, yaw: float, length: float, width: float) ->
     return Box(x + math.cos(yaw) * off, y + math.sin(yaw) * off, yaw, (front + back) / 2, width / 2)
 
 
+_RACK_BOXES = [Box(r["x"] + r["w"] / 2, r["y"] + r["h"] / 2, 0.0, r["w"] / 2, r["h"] / 2)
+               for r in WAREHOUSE.get("racks", [])]
+_FLOOR_W, _FLOOR_H = float(WAREHOUSE["width_m"]), float(WAREHOUSE["height_m"])
+
+
+def _depth(a: Box, b: Box) -> float:
+    """How far two overlapping rectangles reach into each other (a small positive number when
+    their edges cross with no corner inside)."""
+    best = 0.0
+    for p, q in ((a, b), (b, a)):
+        for x, y in p.corners():
+            dx, dy = x - q.cx, y - q.cy
+            lx, ly = dx * q._c + dy * q._s, -dx * q._s + dy * q._c
+            if abs(lx) < q.hl and abs(ly) < q.hw:
+                best = max(best, min(q.hl - abs(lx), q.hw - abs(ly)))
+    return best or 0.01
+
+
+def static_clearance(box: Box) -> float:
+    """Clearance from the footprint to the nearest rack or wall; negative when it cuts in."""
+    best = min(min(x, y, _FLOOR_W - x, _FLOOR_H - y) for x, y in box.corners())
+    x0, y0, x1, y1 = box.bounds()
+    for r in _RACK_BOXES:
+        if x1 < r.cx - r.hl - best or x0 > r.cx + r.hl + best or y1 < r.cy - r.hw - best or y0 > r.cy + r.hw + best:
+            continue
+        best = min(best, -_depth(box, r) if box.overlaps(r) else box.gap(r))
+    return best
+
+
 def vehicle_boxes(facility_id: Optional[str] = None, now: Optional[float] = None) -> list[tuple[str, Box]]:
     """Footprints of the camera-tracked vehicles on the floor, for anyone who must keep clear."""
     return [(o.id, forklift_box(o.x, o.y, o.yaw, o.size.length, o.size.width))
@@ -164,18 +193,30 @@ def objects_message(facility_id: Optional[str] = None) -> dict:
 PALLET_SIZE = {"length": 0.9, "width": 0.75, "height": 1.0}
 FORKLIFT_SIZE = {"length": 1.5, "width": 0.85, "height": 2.0}
 FORKLIFT_SPEED = 1.1        # m/s
-TURN_RATE = 1.6             # rad/s, turning on the spot
+TURN_RATE = 1.0             # rad/s at full steering lock
+# A counterbalance forklift steers with its rear wheels, so at full lock it turns about a point
+# on its front (drive) axle: the tail swings wide, the forks swing much less than they would
+# turning about the middle. The axle is this far ahead of the body's centre.
+PIVOT_M = 0.45
+REVERSE_FRACTION = 0.6      # reversing, a driver goes slower
 LIFT_S = 2.5                # forks up / down
 # Centre of the forklift to the centre of the pallet on its forks.
 FORK_REACH = FORKLIFT_SIZE["length"] / 2 + PALLET_SIZE["length"] / 2 - 0.15
 
 # Where forklifts pull pallets from: (name, pallet x, pallet y, side x, side y). The forklift
 # parks on that side of the pallet, one fork reach away, facing it.
+def _on_row(v: float) -> float:
+    """The nearest row of the forklift planner's grid (``forklift_path.CELL`` = 0.25 m, rows
+    through cell centres). Forklifts drive straight into a rack face or dock lane and back
+    straight out, so the line they do it on sits on a row and they leave it without a sidestep."""
+    return round((v - 0.125) / 0.25) * 0.25 + 0.125
+
+
 PICK_FACES: list[tuple[str, float, float, float, float]] = [
-    ("Rack G", 18.0, 5.1, 1, 0), ("Rack H", 18.0, 8.1, 1, 0), ("Rack E", 7.1, 8.0, 1, 0),
-    ("Rack C", 11.8, 4.0, 1, 0), ("Rack F", 11.8, 10.0, 1, 0),
+    ("Rack G", 18.0, _on_row(5.1), 1, 0), ("Rack H", 18.0, _on_row(8.1), 1, 0), ("Rack E", 7.1, _on_row(8.0), 1, 0),
+    ("Rack C", 11.8, _on_row(4.0), 1, 0), ("Rack F", 11.8, _on_row(10.0), 1, 0),
 ]
-DOCK_LANES: list[tuple[str, float, float]] = [(d["id"], d["x"], d["y"]) for d in WAREHOUSE["dock_lanes"]]
+DOCK_LANES: list[tuple[str, float, float]] = [(d["id"], _on_row(d["x"]), d["y"]) for d in WAREHOUSE["dock_lanes"]]
 
 # The outbound truck backs its trailer up to the dock door from the yard beyond the north wall.
 TRAILER_SIZE = {"length": 7.0, "width": 2.5, "height": 3.8}
@@ -208,6 +249,51 @@ SWAP_AFTER_S = 10.0         # two forklifts stuck on each other this long: the o
 REVERSE_M = 1.5             # straight-line move away from a forklift before pulling aside
 BACK_OUT_M = (0.8, 1.0)     # back straight out of a rack face / dock lane before turning
 HORN_M = 2.0   # people this close to a stuck forklift step out of its way
+# Racks and walls. The whole footprint (body, forks, load) keeps STATIC_MARGIN_M clear of them,
+# driving and turning. Routes keep the front axle this far from racks and walls, so straight runs
+# have room either side; turns that still won't fit are made a little earlier or later along the
+# forklift's heading (a three-point turn), up to TURN_SHIFT_MAX_M away.
+STATIC_MARGIN_M = 0.1
+ROUTE_RACK_PAD_M = 0.75
+ROUTE_WALL_PAD_M = 0.9
+TURN_SHIFT_MAX_M = 4.0
+STAGE_MAX_M = 5.0           # how far back from a rack face or dock lane to look for room to turn
+# The dock lanes are closer together than a forklift's tail swing, so the dock is one forklift at
+# a time, as a dispatcher would run it: the next one holds its pallet at the rack until the dock
+# is clear (no other forklift carrying to it, setting down, or still within DOCK_CLEAR_M of it).
+DOCK_ZONE = (WAREHOUSE["dock"]["x"] - 0.3, 11.6, WAREHOUSE["dock"]["x"] + WAREHOUSE["dock"]["w"] + 0.3, 16.0)
+DOCK_CLEAR_M = 1.0
+
+_ROUTE_PADS = [(r.cx - r.hl - ROUTE_RACK_PAD_M, r.cy - r.hw - ROUTE_RACK_PAD_M,
+                r.cx + r.hl + ROUTE_RACK_PAD_M, r.cy + r.hw + ROUTE_RACK_PAD_M) for r in _RACK_BOXES] + [
+    (-1.0, -1.0, _FLOOR_W + 1.0, ROUTE_WALL_PAD_M), (-1.0, _FLOOR_H - ROUTE_WALL_PAD_M, _FLOOR_W + 1.0, _FLOOR_H + 1.0),
+    (-1.0, -1.0, ROUTE_WALL_PAD_M, _FLOOR_H + 1.0), (_FLOOR_W - ROUTE_WALL_PAD_M, -1.0, _FLOOR_W + 1.0, _FLOOR_H + 1.0)]
+
+
+def _box_from_axle(axle: tuple[float, float], yaw: float) -> Box:
+    c, s = math.cos(yaw), math.sin(yaw)
+    return forklift_box(axle[0] - c * PIVOT_M, axle[1] - s * PIVOT_M, yaw,
+                        FORKLIFT_SIZE["length"], FORKLIFT_SIZE["width"])
+
+
+def _clearance_at(axle: tuple[float, float], yaw: float) -> float:
+    return static_clearance(_box_from_axle(axle, yaw))
+
+
+def _turn_clear(axle: tuple[float, float], yaw0: float, yaw1: float, floor: float) -> bool:
+    """Turning about the front axle from ``yaw0`` to ``yaw1`` keeps the footprint ``floor``
+    clear of racks and walls (checked every 5 degrees)."""
+    n = max(1, int(math.ceil(abs(yaw1 - yaw0) / math.radians(5))))
+    return all(_clearance_at(axle, yaw0 + (yaw1 - yaw0) * i / n) >= floor - 1e-6 for i in range(n + 1))
+
+
+def _line_clear(axle: tuple[float, float], yaw: float, dist: float, floor: float) -> bool:
+    """Driving ``dist`` metres straight along ``yaw`` (negative: backwards) keeps the footprint
+    ``floor`` clear of racks and walls (checked every 0.2 m)."""
+    n = max(1, int(math.ceil(abs(dist) / 0.2)))
+    c, s = math.cos(yaw), math.sin(yaw)
+    return all(_clearance_at((axle[0] + c * dist * i / n, axle[1] + s * dist * i / n), yaw) >= floor - 1e-6
+               for i in range(n + 1))
 CART_Y, CART_X, CART_SPEED = 0.9, (2.0, 13.0), 0.5
 
 
@@ -232,6 +318,12 @@ class _Forklift:
         self.aside = False             # driving to a spot off another forklift's path
         self.yield_to: Optional[str] = None   # the forklift we're backing up / pulling aside for
         self.hold_s = 0.0              # pulled aside, letting it by
+        self.keep_route = False        # the straight move is a three-point turn: carry on after it
+        self.force_static = False      # last resort after a long wait: let one move graze a rack
+        self.static_blocked_s = 0.0
+        self.stage: Optional[tuple[float, float]] = None   # room to turn in front of the rack face / lane
+        self.planned = False           # the route came from the forklift planner
+        self.dock_wait = False         # waiting its turn for the dock
 
     @property
     def box(self) -> Box:
@@ -240,7 +332,13 @@ class _Forklift:
     @property
     def activity(self) -> str:
         if self.reverse_m > 0:
+            if self.keep_route:
+                return "Backing up to make the turn" if self.reverse_dir < 0 else "Pulling forward to make the turn"
             return "Backing up" if self.reverse_dir < 0 else "Pulling forward to make room"
+        if self.blocked_by == "rack":
+            return "Lining up to turn"
+        if self.phase == "holding" and self.dock_wait:
+            return "Holding a pallet: waiting for the dock to clear"
         if self.aside or self.hold_s > 0:
             return "Pulling aside to let a forklift by"
         if self.blocked_by and self.blocked_s > 0.3:
@@ -259,33 +357,61 @@ class _Forklift:
             return "Holding a pallet: every dock lane is full"
         return "Waiting for its next pick"
 
+    @property
+    def pivot(self) -> tuple[float, float]:
+        """The middle of the front axle: what turns in place, and what follows the route."""
+        return self.x + math.cos(self.yaw) * PIVOT_M, self.y + math.sin(self.yaw) * PIVOT_M
+
+    def turn_to(self, yaw: float) -> None:
+        """Turn about the front axle: it stays put, the body swings round it."""
+        px, py = self.pivot
+        self.yaw = (yaw + math.pi) % (2 * math.pi) - math.pi
+        self.x, self.y = px - math.cos(yaw) * PIVOT_M, py - math.sin(yaw) * PIVOT_M
+
     def drive(self, dt: float, speed: float = FORKLIFT_SPEED) -> bool:
-        """Advance along the route, turning toward each waypoint at TURN_RATE before driving
-        to it; True once the last waypoint is reached."""
+        """Advance the front axle along the route: turn at full lock toward each waypoint, then
+        drive straight to it (in reverse for a leg marked ``rev``, slower). A waypoint with a
+        ``yaw`` is a planned turn in place, made in its ``spin`` direction. True once the last
+        waypoint is reached."""
         left = dt
-        budget = speed * dt
         self.vx = self.vy = 0.0
-        while self.route and budget > 0:
-            tx, ty = self.route[0]
-            dx, dy = tx - self.x, ty - self.y
-            dist = math.hypot(dx, dy)
-            if dist > 1e-6:
-                err = (math.atan2(dy, dx) - self.yaw + math.pi) % (2 * math.pi) - math.pi
-                if abs(err) > TURN_RATE * left:
-                    self.yaw += math.copysign(TURN_RATE * left, err)
+        while self.route and left > 1e-9:
+            w = self.route[0]
+            want = getattr(w, "yaw", None)
+            if want is not None:
+                err = (want - self.yaw + math.pi) % (2 * math.pi) - math.pi
+                spin = getattr(w, "spin", 0)
+                need = err if (spin == 0 or err * spin >= 0 or abs(err) < 1e-9) else err + spin * 2 * math.pi
+                if abs(need) > TURN_RATE * left:
+                    self.turn_to(self.yaw + math.copysign(TURN_RATE * left, need))
                     return False
-                left -= abs(err) / TURN_RATE
-                budget = min(budget, speed * left)
-                self.yaw = math.atan2(dy, dx)
-                self.vx, self.vy = speed * dx / dist, speed * dy / dist
-            if dist <= budget:
-                self.x, self.y = tx, ty
-                budget -= dist
+                self.turn_to(want)
+                left -= abs(need) / TURN_RATE
                 self.route.pop(0)
-            else:
-                self.x += dx / dist * budget
-                self.y += dy / dist * budget
-                budget = 0
+                continue
+            rev = getattr(w, "rev", False)
+            tx, ty = w
+            px, py = self.pivot
+            dx, dy = tx - px, ty - py
+            dist = math.hypot(dx, dy)
+            if dist <= 1e-6:
+                self.route.pop(0)
+                continue
+            heading = math.atan2(dy, dx) + (math.pi if rev else 0.0)
+            err = (heading - self.yaw + math.pi) % (2 * math.pi) - math.pi
+            if abs(err) > TURN_RATE * left:
+                self.turn_to(self.yaw + math.copysign(TURN_RATE * left, err))
+                return False
+            self.turn_to(self.yaw + err)
+            left -= abs(err) / TURN_RATE
+            v = speed * (REVERSE_FRACTION if rev else 1.0)
+            step = min(dist, v * left)
+            c, s = dx / dist, dy / dist
+            self.x, self.y = self.x + c * step, self.y + s * step
+            left -= step / v
+            self.vx, self.vy = v * c, v * s
+            if step >= dist - 1e-9:
+                self.route.pop(0)
         if not self.route:
             self.vx = self.vy = 0.0
         return not self.route
@@ -323,9 +449,12 @@ class SimObjects:
     the same planner the robots use."""
 
     def __init__(self, seed: int = 7) -> None:
+        self._stages: dict = {}
+        self.forced_moves = 0          # moves let through into a rack or wall (should stay 0)
+        self.fallback_routes = 0       # routes the forklift planner couldn't make (should stay 0)
         self.t = 0.0
         self.rng = random.Random(seed)
-        self.forklifts = [_Forklift("forklift-1", 21.5, 8.1), _Forklift("forklift-2", 14.0, 1.2)]
+        self.forklifts = [_Forklift("forklift-1", 21.5, 8.125), _Forklift("forklift-2", 14.0, 2.125)]
         self.pallets: dict[str, dict] = {}     # id → {x, y, yaw, state, since}
         self._next_pallet = 1
         self.truck = _Truck(first_gap_s=8.0)
@@ -353,8 +482,12 @@ class SimObjects:
         return out
 
     def _route(self, f: _Forklift, goal: tuple[float, float], avoid=()) -> list[tuple[float, float]]:
+        """Waypoints for the front axle. Keeps a forklift's clearance from racks and walls where
+        it can, then a robot's, then goes straight."""
         from .pathing import plan  # lazy: pathing pulls in zones + occupancy
-        return (plan((f.x, f.y), goal, avoid=avoid) if avoid else []) or plan((f.x, f.y), goal) or [goal]
+        start = f.pivot
+        return (plan(start, goal, avoid=[*avoid, *_ROUTE_PADS]) or
+                (plan(start, goal, avoid=avoid) if avoid else []) or plan(start, goal) or [goal])
 
     def _pallet_rects(self, f: _Forklift, park: tuple[float, float]) -> list[tuple[float, float, float, float]]:
         """Floor pallets to route around, padded for the forklift's half-width and a gap; not
@@ -366,11 +499,144 @@ class SimObjects:
 
     def _approach(self, f: _Forklift, park: tuple[float, float],
                   face: tuple[float, float], avoid=()) -> list[tuple[float, float]]:
-        """Route to ``park``, then a hair toward ``face`` so the forks end up pointing at it."""
-        f.target, f.aside, f.hold_s = (park, face), False, 0.0
+        """Route so the body ends on ``park`` with the forks pointing at ``face``: to a spot in
+        line with the face with room to turn (the stage), square up there, then straight in."""
+        f.target, f.aside, f.hold_s, f.planned = (park, face), False, 0.0, False
         dx, dy = face[0] - park[0], face[1] - park[1]
         d = math.hypot(dx, dy) or 1.0
-        return [*self._route(f, park, avoid), (park[0] + dx / d * 0.01, park[1] + dy / d * 0.01)]
+        ux, uy = dx / d, dy / d
+        axle = (park[0] + ux * PIVOT_M, park[1] + uy * PIVOT_M)
+        tail = [axle, (axle[0] + ux * 0.01, axle[1] + uy * 0.01)]
+        planned = self._plan(f, axle, (ux, uy), avoid)
+        if planned is not None:
+            f.planned, f.stage = True, None
+            return [*planned, *tail]
+        stage = self._stage(axle, (ux, uy))
+        f.stage = stage
+        if stage is None:
+            return [*self._route(f, axle, avoid), tail[1]]
+        # Already lined up between the stage and the face (say, re-planning on the way in): go on in.
+        px, py = f.pivot
+        along = (px - stage[0]) * ux + (py - stage[1]) * uy
+        off = abs(-(px - stage[0]) * uy + (py - stage[1]) * ux)
+        heading_ok = math.cos(f.yaw) * ux + math.sin(f.yaw) * uy > math.cos(math.radians(8))
+        if off < 0.25 and -0.05 <= along <= math.hypot(axle[0] - stage[0], axle[1] - stage[1]) and heading_ok:
+            return tail
+        return [*self._route(f, stage, avoid), *tail]
+
+    def _plan(self, f: _Forklift, axle: tuple[float, float], u: tuple[float, float], avoid=()) -> Optional[list]:
+        """A drivable route (see ``forklift_path``) to a point squarely in line with the face,
+        a little back from ``axle``; the rest is straight in. Tries going round people and
+        stopped forklifts first; if they leave no way through, plans through them (the forklift
+        still stops for them, and they move). None if there is no route at all."""
+        from . import forklift_path
+        yaw = math.atan2(u[1], u[0])
+        px, py = f.pivot
+        pallets, still, others = self._solids(f)
+        pres = []
+        for back in (1.0, 1.5):
+            pre = (axle[0] - u[0] * back, axle[1] - u[1] * back)
+            # Already in line, square and in front of ``pre``: just go on in.
+            along = (px - pre[0]) * u[0] + (py - pre[1]) * u[1]
+            off = abs(-(px - pre[0]) * u[1] + (py - pre[1]) * u[0])
+            if off < 0.2 and -0.3 <= along <= back + 0.05 and \
+                    math.cos(f.yaw) * u[0] + math.sin(f.yaw) * u[1] > math.cos(math.radians(8)):
+                return []
+            if _line_clear(pre, yaw, back, min(STATIC_MARGIN_M, _clearance_at(axle, yaw))):
+                pres.append(pre)
+        # Round everyone first; then round pallets and stopped forklifts only (people move, and
+        # it stops for them anyway); then pallets only; then nothing but racks and walls.
+        tries = [(avoid, pallets + still + others), ((), pallets + still), ((), pallets), ((), [])]
+        for av, so in tries:
+            for pre in pres:
+                route = forklift_path.plan((px, py), f.yaw, pre, yaw, av, solids=so)
+                if route is not None:
+                    return [*route, pre]
+        self.fallback_routes += 1
+        return None
+
+    def _solids(self, f: _Forklift) -> tuple[list, list, list]:
+        """What the whole forklift must keep clear of when planning, turning included, as
+        ``(Box, gap)`` pairs in three groups: pallets on the floor (the one it is going for too,
+        but not one on its forks or just set down); forklifts standing still; and people and
+        robots nearby, at their stop distances."""
+        pg = PALLET_GAP_M
+        pallets = [(Box(x, y, self.pallets[pid]["yaw"], PALLET_SIZE["length"] / 2, PALLET_SIZE["width"] / 2), pg)
+                   for pid, x, y in self._pallets_in_way(f)]
+        # The pallet it's going for is solid too, until the last straight run in with the forks.
+        mine = self.pallets.get(f.pallet) if f.pallet else None
+        if mine and mine["state"] == "ready":
+            pallets.append((Box(mine["x"], mine["y"], mine["yaw"], PALLET_SIZE["length"] / 2, PALLET_SIZE["width"] / 2), pg))
+        still = [(o.box, FORKLIFT_GAP_M) for o in self.forklifts if o is not f and
+                 (math.hypot(o.vx, o.vy) < 0.05 or o.phase in ("lifting", "lowering", "holding", "idle"))]
+        others = [(Box(x, y, 0.0, 0.0, 0.0), (PERSON_STOP_M if kind == "person" else ROBOT_STOP_M) + 0.1)
+                  for kind, _, x, y in self._others() if math.hypot(x - f.x, y - f.y) < 8.0]
+        return pallets, still, others
+
+    def _stage(self, axle: tuple[float, float], u: tuple[float, float]) -> Optional[tuple[float, float]]:
+        """The nearest point straight back from ``axle`` (against direction ``u``) where the
+        forklift can turn all the way round without touching a rack or wall, and from which it
+        can drive straight in."""
+        key = (round(axle[0], 2), round(axle[1], 2), round(u[0], 3), round(u[1], 3))
+        if key in self._stages:
+            return self._stages[key]
+        yaw = math.atan2(u[1], u[0])
+        end = _clearance_at(axle, yaw)
+        found = None
+        k = 0
+        while k * 0.25 <= STAGE_MAX_M:
+            st = (axle[0] - u[0] * k * 0.25, axle[1] - u[1] * k * 0.25)
+            if _turn_clear(st, yaw, yaw + 2 * math.pi, STATIC_MARGIN_M) and \
+                    _line_clear(st, yaw, k * 0.25, min(STATIC_MARGIN_M, end)):
+                found = st
+                break
+            k += 1
+        self._stages[key] = found
+        return found
+
+    def _back_out(self, f: _Forklift, least: float) -> float:
+        """How far to back straight out of a rack face or dock lane: to where it lined up on
+        the way in, where there is room to turn."""
+        if f.stage is None:
+            return least
+        px, py = f.pivot
+        return max(least, min(STAGE_MAX_M + 0.5, math.hypot(px - f.stage[0], py - f.stage[1])))
+
+    def _three_point(self, f: _Forklift) -> bool:
+        """A turn (or the forks, driving on) would touch a rack or wall: find a spot a little
+        back or ahead along the current heading where the turn fits, toward the next waypoint
+        or the one after it, and drive straight there first. False if there is none."""
+        if not f.route:
+            return False
+        now = static_clearance(f.box)
+        floor = min(STATIC_MARGIN_M, now)
+        px, py = f.pivot
+        c, s = math.cos(f.yaw), math.sin(f.yaw)
+        shifts = sorted((k * 0.25 * sign for k in range(0, int(TURN_SHIFT_MAX_M / 0.25) + 1) for sign in (-1, 1)),
+                        key=lambda v: (abs(v), v > 0))
+        for k in range(min(2, len(f.route))):
+            wx, wy = f.route[k]
+            for sh in dict.fromkeys(shifts):
+                if not _line_clear((px, py), f.yaw, sh, floor):
+                    continue
+                st = (px + c * sh, py + s * sh)
+                dist = math.hypot(wx - st[0], wy - st[1])
+                if dist < 0.05:
+                    continue
+                b = math.atan2(wy - st[1], wx - st[0])
+                err = (b - f.yaw + math.pi) % (2 * math.pi) - math.pi
+                start = _clearance_at(st, f.yaw)
+                if not _turn_clear(st, f.yaw, f.yaw + err, min(STATIC_MARGIN_M, start)):
+                    continue
+                if not _line_clear(st, b, dist, min(STATIC_MARGIN_M, _clearance_at(st, b))):
+                    continue
+                if sh == 0 and k == 0:
+                    continue          # that's the move that was just refused
+                f.route = f.route[k:]
+                if sh != 0:
+                    f.reverse_m, f.reverse_dir, f.keep_route, f.aside = abs(sh), (1 if sh > 0 else -1), True, False
+                return True
+        return False
 
     def _assign(self, f: _Forklift, avoid_face: Optional[str] = None) -> None:
         if avoid_face and f.pallet and self.pallets.get(f.pallet, {}).get("state") == "ready":
@@ -426,6 +692,10 @@ class SimObjects:
         """What the move from ``before`` to the forklift's current pose would hit, if anything.
         Inside a stop zone only moves that open up distance are allowed: no sliding past people."""
         after = f.box
+        if not f.force_static:
+            ca = static_clearance(after)
+            if ca < STATIC_MARGIN_M and ca < static_clearance(before) - 1e-6:
+                return "rack"
         for kind, oid, x, y in self._others():
             stop = PERSON_STOP_M if kind == "person" else ROBOT_STOP_M
             d = after.dist(x, y)
@@ -473,7 +743,7 @@ class SimObjects:
         if o.blocked_by == f.id:
             # Higher id gives way; if it's boxed in and nothing has moved for a while, swap.
             return (f.id > o.id) != (int(self.deadlock_s // SWAP_AFTER_S) % 2 == 1)
-        return not (o.phase in ("to_pick", "to_dock") and o.blocked_s == 0.0)
+        return not (o.phase in ("to_pick", "to_dock") and o.blocked_s == 0.0 and not o.dock_wait)
 
     def _detour(self, f: _Forklift) -> None:
         if f.target is None or self.t - f.detour_at < 3.0:
@@ -494,10 +764,11 @@ class SimObjects:
 
     def _pull_aside(self, f: _Forklift, o: _Forklift) -> bool:
         """Drive to a nearby clear spot well off ``o``'s remaining path. False if there is none."""
+        from . import forklift_path
         from .pathing import _dist_to_segment, _point_blocked
         path = [[o.x, o.y], *[[x, y] for x, y in o.route]]
         w, h = float(WAREHOUSE["width_m"]), float(WAREHOUSE["height_m"])
-        best, best_score = None, -math.inf
+        spots: list[tuple[float, tuple[float, float]]] = []
         for r in (1.5, 2.5, 3.5):
             for k in range(16):
                 a = k * math.pi / 8
@@ -511,25 +782,25 @@ class SimObjects:
                 if clear < 1.8 or any(math.hypot(px - x, py - y) < 1.5 for _, _, x, y in self._others()):
                     continue
                 score = min(clear, 3.0) - 0.4 * r
-                if score > best_score:
-                    best, best_score = (px, py), score
-        if best is None:
-            return False
-        f.route, f.aside, f.blocked_s = [best], True, 0.0
-        return True
+                # Somewhere it can turn round again afterwards.
+                if not all(forklift_path.pose_clear(px, py, k * math.pi / 12) for k in range(24)):
+                    continue
+                spots.append((score, (px, py)))
+        px0, py0 = f.pivot
+        for _, spot in sorted(spots, reverse=True)[:4]:
+            route = forklift_path.plan((px0, py0), f.yaw, spot, None, solids=sum(self._solids(f), []))
+            if route:
+                f.route, f.aside, f.blocked_s = route, True, 0.0
+                return True
+        return False
 
     def _straight_step(self, f: _Forklift, sign: int, d: float) -> bool:
         """Move ``d`` metres straight back (-1) or ahead (+1) if nothing is in the way. Straight
         moves never swing the forks, so they're how a boxed-in forklift makes room."""
-        from .pathing import _point_blocked
         before, saved = f.box, (f.x, f.y)
         c, s = math.cos(f.yaw), math.sin(f.yaw)
         f.x, f.y = f.x + sign * c * d, f.y + sign * s * d
-        reach = FORKLIFT_SIZE["length"] if sign > 0 else FORKLIFT_SIZE["length"] / 2
-        lead = (f.x + sign * c * reach, f.y + sign * s * reach)
-        w, h = float(WAREHOUSE["width_m"]), float(WAREHOUSE["height_m"])
-        if not (0.2 <= lead[0] <= w - 0.2 and 0.2 <= lead[1] <= h - 0.2) or _point_blocked(*lead) \
-                or self._blocker(f, before):
+        if self._blocker(f, before):
             f.x, f.y = saved
             return False
         return True
@@ -556,6 +827,9 @@ class SimObjects:
             f.vx, f.vy = f.reverse_dir * c * CREEP_MPS, f.reverse_dir * s * CREEP_MPS
         else:
             f.reverse_m = 0.0
+        if f.reverse_m <= 1e-6 and f.keep_route:
+            f.reverse_m, f.reverse_dir, f.blocked_s, f.keep_route = 0.0, -1, 0.0, False
+            return                      # lined up for the turn: carry on along the route
         if f.reverse_m <= 1e-6:
             f.reverse_m, f.reverse_dir, f.blocked_s = 0.0, -1, 0.0
             o = next((o for o in self.forklifts if o.id == f.yield_to), None)
@@ -575,6 +849,18 @@ class SimObjects:
                 f.lane = lane
                 f.route = self._approach(f, (lane[1], lane[2] - FORK_REACH), (lane[1], lane[2]))
 
+    @staticmethod
+    def _in_dock(box: Box, pad: float = 0.0) -> bool:
+        x0, y0, x1, y1 = DOCK_ZONE
+        return box.overlaps(Box((x0 + x1) / 2, (y0 + y1) / 2, 0.0, (x1 - x0) / 2, (y1 - y0) / 2), pad)
+
+    def _dock_busy(self, f: _Forklift) -> Optional[str]:
+        """Another forklift working the dock: carrying to it, setting down, or not yet clear."""
+        for o in self.forklifts:
+            if o is not f and (o.phase in ("to_dock", "lowering") or self._in_dock(o.box, DOCK_CLEAR_M)):
+                return o.id
+        return None
+
     def _drive(self, f: _Forklift, dt: float) -> bool:
         """Drive along the route unless that would hit someone; True on arrival."""
         if f.reverse_m > 0:
@@ -588,14 +874,31 @@ class SimObjects:
         before, saved = f.box, (f.x, f.y, f.yaw, list(f.route))
         arrived = f.drive(dt, self._speed(f))
         hit = self._blocker(f, before)
+
+        f.force_static = False
         if hit is None:
-            f.blocked_by, f.blocked_s = None, 0.0
+            f.blocked_by, f.blocked_s, f.static_blocked_s = None, 0.0, 0.0
             if arrived and f.aside:
                 f.aside, f.hold_s = False, GIVE_WAY_HOLD_S
                 return False
             return arrived
         f.x, f.y, f.yaw, f.route = saved
         f.vx = f.vy = 0.0
+        if hit == "rack":
+            # A turn or the forks would touch a rack or wall. A driver makes it a three-point
+            # turn; failing that, takes another route; and only as a last resort squeezes by.
+            f.static_blocked_s += dt
+            if self._three_point(f):
+                f.static_blocked_s = 0.0
+                return False
+            if f.static_blocked_s >= 1.0 and self.t - f.detour_at >= 3.0:
+                self._replan(f)
+            if f.static_blocked_s >= 6.0:
+                self.forced_moves += 1
+                f.force_static, f.static_blocked_s = True, 0.0
+            f.blocked_by = "rack"
+            return False
+        f.static_blocked_s = 0.0
         f.blocked_s += dt
         f.job_blocked_s += dt          # not reset by backing away: the job itself is stuck
         f.blocked_by = hit
@@ -632,12 +935,14 @@ class SimObjects:
             f.wait -= dt
             if f.wait <= 0:
                 self.pallets[f.pallet]["state"] = "carried"
-                f.lane = self._free_lane(f)
+                f.dock_wait = self._dock_busy(f) is not None
+                f.lane = None if f.dock_wait else self._free_lane(f)
                 if f.lane is None:
                     f.phase, f.wait = "holding", 1.0   # every lane full: wait for the truck to clear one
                 else:
+                    back = self._back_out(f, BACK_OUT_M[0])
                     f.route = self._approach(f, (f.lane[1], f.lane[2] - FORK_REACH), (f.lane[1], f.lane[2]))
-                    f.phase, f.reverse_m = "to_dock", BACK_OUT_M[0]
+                    f.phase, f.reverse_m = "to_dock", back
         elif f.phase == "to_dock":
             if self._drive(f, dt):
                 f.phase, f.wait, f.job_blocked_s = "lowering", LIFT_S, 0.0
@@ -648,7 +953,7 @@ class SimObjects:
                 p.update(state="delivered", since=self.t, lane=f.lane[0], x=f.lane[1], y=f.lane[2])
                 f.last_drop = f.pallet
                 f.pallet, f.lane, f.pick, f.target = None, None, None, None
-                f.phase, f.reverse_m = "idle", BACK_OUT_M[1]
+                f.phase, f.reverse_m = "idle", self._back_out(f, BACK_OUT_M[1])
         self._carry(f)
 
     def _carry(self, f: _Forklift) -> None:
