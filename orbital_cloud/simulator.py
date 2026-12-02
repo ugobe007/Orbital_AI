@@ -17,6 +17,7 @@ the exact same store ingest path.
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import random
 import time
@@ -41,6 +42,8 @@ from .runs import recorder, run_store, runs_message
 from .store import RobotRuntime, store
 from .workers import person_within_stop_radius, proximity_speed_cap, sim_crowd, worker_label, worker_store
 from .zones import zone_store
+
+logger = logging.getLogger("orbital.simulator")
 
 _SPEED_MPS = 0.6
 _DRIFT_DECAY = 0.90          # ARIA re-convergence per tick
@@ -702,41 +705,68 @@ async def _tick(dt: float) -> list[AlertIn]:
     return alerts
 
 
+# For /health: is the floor ticking, paused for want of viewers, or failing?
+loop_stats: dict = {"ticks": 0, "errors": 0, "last_error": None, "last_tick": 0.0, "paused": False,
+                    "runs_seen": None}
+
+
 async def run() -> None:
     prime()
     sim_crowd.spawn(settings.sim_workers)
     hz = max(0.5, settings.sim_tick_hz)
     dt = 1.0 / hz
-    runs_seen = run_store.version
+    loop_stats["runs_seen"] = run_store.version
     while True:
-        sim_crowd.tick(dt, horns=sim_objects.horns() if settings.sim_objects else None)
-        # Rotate the fleet mission sequence when its window elapses (keeps the floor alive).
-        seq = store.sequence
-        if time.time() - float(seq.get("started_at", 0)) >= float(seq.get("period_s", SEQUENCE_PERIOD_S)):
-            _new_sequence()
-        alerts = await _tick(dt)
-        for a in alerts:
-            saved = store.add_alert(a)
-            await hub.broadcast({"type": "alert", "alert": saved.model_dump(mode="json")})
-        # Building these messages costs real CPU on a shared-cpu machine; skip it while no
-        # dashboard is connected (a runs update stays pending until one is).
-        watching = hub.has_clients
-        if watching:
-            await hub.broadcast({
-                "type": "fleet",
-                "robots": [r.model_dump(mode="json") for r in store.fleet()],
-                "workers": [w.model_dump(mode="json") for w in worker_store.list()],
-                "sequence": store.sequence_public(),
-                "kpis": kpis.snapshot(),
-            })
-        if watching and run_store.version != runs_seen:
-            runs_seen = run_store.version
-            await hub.broadcast(runs_message())
-        if settings.sim_objects:
-            people = [(w.id, w.pose.x, w.pose.y) for w in worker_store.list()]
-            robots = [(r.id, r.pose_external.x, r.pose_external.y) for r in store.robots.values()]
-            object_store.ingest(settings.facility_id, sim_objects.batch(dt, people=people, robots=robots))
-            kpis.pallets_shipped, kpis.trucks_loaded = sim_objects.shipped, sim_objects.trucks_loaded
-            if watching:
-                await hub.broadcast(objects_message())
+        # Nobody watching: hold the floor still (saves the CPU of a 24/7 machine) until someone
+        # opens the page or calls the API; then carry on from where it stood.
+        if not hub.watched:
+            loop_stats["paused"] = True
+            await asyncio.sleep(1.0)
+            continue
+        loop_stats["paused"] = False
+        try:
+            await _step(dt)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — one bad tick must not freeze the floor for everyone
+            loop_stats["errors"] += 1
+            loop_stats["last_error"] = f"{type(exc).__name__}: {exc}"[:300]
+            logger.exception("[simulator] tick failed")
+        loop_stats["ticks"] += 1
+        loop_stats["last_tick"] = time.time()
         await asyncio.sleep(dt)
+
+
+async def _step(dt: float) -> None:
+    """One tick of the simulated floor: people, the mission sequence, robots, alerts, the
+    dashboard messages, and the forklifts / pallets / trucks."""
+    sim_crowd.tick(dt, horns=sim_objects.horns() if settings.sim_objects else None)
+    # Rotate the fleet mission sequence when its window elapses (keeps the floor alive).
+    seq = store.sequence
+    if time.time() - float(seq.get("started_at", 0)) >= float(seq.get("period_s", SEQUENCE_PERIOD_S)):
+        _new_sequence()
+    alerts = await _tick(dt)
+    for a in alerts:
+        saved = store.add_alert(a)
+        await hub.broadcast({"type": "alert", "alert": saved.model_dump(mode="json")})
+    # Building these messages costs real CPU on a shared-cpu machine; skip it while no
+    # dashboard is connected (a runs update stays pending until one is).
+    watching = hub.has_clients
+    if watching:
+        await hub.broadcast({
+            "type": "fleet",
+            "robots": [r.model_dump(mode="json") for r in store.fleet()],
+            "workers": [w.model_dump(mode="json") for w in worker_store.list()],
+            "sequence": store.sequence_public(),
+            "kpis": kpis.snapshot(),
+        })
+    if watching and run_store.version != loop_stats["runs_seen"]:
+        loop_stats["runs_seen"] = run_store.version
+        await hub.broadcast(runs_message())
+    if settings.sim_objects:
+        people = [(w.id, w.pose.x, w.pose.y) for w in worker_store.list()]
+        robots = [(r.id, r.pose_external.x, r.pose_external.y) for r in store.robots.values()]
+        object_store.ingest(settings.facility_id, sim_objects.batch(dt, people=people, robots=robots))
+        kpis.pallets_shipped, kpis.trucks_loaded = sim_objects.shipped, sim_objects.trucks_loaded
+        if watching:
+            await hub.broadcast(objects_message())
