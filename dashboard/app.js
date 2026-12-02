@@ -492,12 +492,11 @@ const ZONE_COLOR = { keepout: "#DC2626", slow: "#D97706" };
 const OBJECT_COLOR = { pallet: "#A16207", forklift: "#CA8A04", cart: "#0891B2", person: "#DB2777", default: "#4A4F57" };
 const ROBOT_FILL = { active: "#16A34A", idle: "#D97706", charging: "#1D4ED8", cooldown: "#80858C", halted: "#DC2626", offline: "#80858C" };
 // Visual priority on the map: 1 needs attention (or selected), 2 working, 3 background.
-// Stops that release themselves (demo, auto re-converge) are background, not alarms.
-const SELF_RELEASING = new Set(["DEMO_STOP", "AUTO_ESTOP"]);
+// Any stop someone commanded is an attention item; an automatic hold is shown at full strength.
 function robotTier(r) {
   if (r.id === state.selectedRobot) return 1;
-  if (r.state === "halted" && !SELF_RELEASING.has(r.error_code)) return 1;
-  if (r.state === "active") return 2;
+  if (r.state === "halted") return r.error_code === "AUTO_ESTOP" ? 2 : 1;
+  if (r.state === "active" || (r.current_task || "").startsWith("Pingcast:")) return 2;
   return 3;
 }
 

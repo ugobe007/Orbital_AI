@@ -60,8 +60,8 @@
           <svg id="map" class="select-none" style="touch-action: none;"></svg>
           <div id="map-legend" class="legend-pop" hidden>
             <span><i class="lg-dot" style="background:#16A34A"></i>robot · green working, amber idle, grey between tasks, red stopped</span>
-            <span><i class="lg-dot" style="background:#16A34A;opacity:.42"></i>faded: needs nothing from you (idle, charging, or a stop that restarts itself)</span>
-            <span><i class="lg-dot" style="background:#DC2626;box-shadow:0 0 0 2px #fff,0 0 0 4px #DC2626"></i>red ring: stopped and needs someone</span>
+            <span><i class="lg-dot" style="background:#16A34A;opacity:.42"></i>faded: needs nothing from you (idle, charging, between tasks)</span>
+            <span><i class="lg-dot" style="background:#DC2626;box-shadow:0 0 0 2px #fff,0 0 0 4px #DC2626"></i>red ring: stopped until someone resumes it</span>
             <span><i class="lg-ring" style="border-color:#B45309"></i>lead robot (★)</span>
             <span><i class="lg-ring" style="border-color:#6B7078"></i>where the robot thinks it is (drift)</span>
             <span><i class="lg-box" style="border-color:#1D4ED8;background:#DBE4FB"></i>pick / drop station</span>
@@ -183,7 +183,7 @@
   <div id="modal-sign-in" class="modal hidden"><div class="modal-card"></div></div>
   <div id="modal-wizard" class="modal hidden"><div class="modal-card modal-card-lg"></div></div>
 
-  <script src="/app.js?v=20261130c"></script>
+  <script src="/app.js?v=20261201a"></script>
   <script>
     // Optional add-ons named by the server (none by default).
     fetch("/api/plugins").then((r) => (r.ok ? r.json() : { scripts: [] })).then((p) => {
