@@ -349,3 +349,21 @@ def test_robots_give_way_to_forklifts():
     r.pose_external = before.model_copy(update={"x": before.x + 0.3})        # a step away
     simulator._yield_to_vehicles(r, before)
     assert r.pose_external.x == before.x + 0.3
+
+
+def test_pallets_never_teleport():
+    """A pallet only moves on a forklift's forks or onto a truck. A forklift that can't reach
+    its pick leaves the pallet where it stands; another forklift collects it later."""
+    for seed, spot in ((3, (13.6, 11.0)), (7, (15.4, 7.0)), (5, None)):
+        sim = SimObjects(seed=seed)
+        prev = {}
+        for _ in range(2400):
+            sim.batch(0.25, people=[("wkr-x", *spot)] if spot else [])
+            for pid, p in sim.pallets.items():
+                q = prev.get(pid)
+                if q and q["state"] not in ("carried",) and p["state"] not in ("carried", "loading"):
+                    assert math.hypot(p["x"] - q["x"], p["y"] - q["y"]) < 0.05, (seed, pid, q, p)
+            prev = {pid: dict(p) for pid, p in sim.pallets.items()}
+            ready_faces = [p.get("face") for p in sim.pallets.values() if p["state"] == "ready"]
+            assert len(ready_faces) == len(set(ready_faces)), "two pallets on one rack face"
+        assert sim.shipped >= 5

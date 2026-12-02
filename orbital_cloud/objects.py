@@ -373,19 +373,32 @@ class SimObjects:
         return [*self._route(f, park, avoid), (park[0] + dx / d * 0.01, park[1] + dy / d * 0.01)]
 
     def _assign(self, f: _Forklift, avoid_face: Optional[str] = None) -> None:
+        if avoid_face and f.pallet and self.pallets.get(f.pallet, {}).get("state") == "ready":
+            f.pallet = None     # can't reach it: leave it where it stands for the next forklift
         taken = {o.pick[0] for o in self.forklifts
                  if o is not f and o.pick and o.phase in ("to_pick", "lifting", "holding")}
-        # A new pallet never appears under another forklift (or a person or robot) passing by.
-        occupied = lambda p: any(o.box.dist(p[1], p[2]) < 1.0 for o in self.forklifts if o is not f) or \
-            any(math.hypot(x - p[1], y - p[2]) < 0.9 for _, _, x, y in self._others())
-        free = [p for p in PICK_FACES if p[0] not in taken and p[0] != avoid_face and not occupied(p)] or \
-            [p for p in PICK_FACES if p[0] not in taken and p[0] != avoid_face] or PICK_FACES
-        f.pick = self.rng.choice(free)
-        _, px, py, sx, sy = f.pick
-        if avoid_face and f.pallet:
-            self.pallets[f.pallet].update(x=px, y=py)    # the WMS sends it for a pallet elsewhere
+        claimed = {o.pallet for o in self.forklifts if o is not f and o.pallet}
+        faces = {p[0]: p for p in PICK_FACES}
+        # A pallet left waiting at a rack face goes first, oldest first.
+        waiting = sorted((p["since"], pid) for pid, p in self.pallets.items()
+                         if p["state"] == "ready" and pid not in claimed and p.get("face") in faces
+                         and p["face"] != avoid_face and p["face"] not in taken)
+        if waiting:
+            pid = waiting[0][1]
+            f.pick, f.pallet = faces[self.pallets[pid]["face"]], pid
         else:
-            f.pallet = self._new_pallet(px, py, "ready")
+            stocked = {p.get("face") for p in self.pallets.values() if p["state"] == "ready"}
+            # A new pallet never appears under another forklift (or a person or robot) passing
+            # by, nor on a face that already has one waiting.
+            occupied = lambda p: any(o.box.dist(p[1], p[2]) < 1.0 for o in self.forklifts if o is not f) or \
+                any(math.hypot(x - p[1], y - p[2]) < 0.9 for _, _, x, y in self._others())
+            ok = lambda p: p[0] not in taken and p[0] != avoid_face and p[0] not in stocked
+            free = [p for p in PICK_FACES if ok(p) and not occupied(p)] or [p for p in PICK_FACES if ok(p)] or \
+                [p for p in PICK_FACES if p[0] not in taken and p[0] not in stocked] or PICK_FACES
+            f.pick = self.rng.choice(free)
+            f.pallet = self._new_pallet(f.pick[1], f.pick[2], "ready")
+            self.pallets[f.pallet]["face"] = f.pick[0]
+        _, px, py, sx, sy = f.pick
         f.route = self._approach(f, (px + sx * FORK_REACH, py + sy * FORK_REACH), (px, py))
         f.phase = "to_pick"
 
