@@ -37,6 +37,16 @@ _DEMO_OEMS = [
      [APIScope.TELEMETRY, APIScope.STATE, APIScope.ESTOP, APIScope.MISSION]),
     ("Agility Robotics (demo)", "Agility Robotics", ControlTransport.CLOUD_REST,
      [APIScope.TELEMETRY, APIScope.STATE]),
+    # The rest of the demo floor's makers. Production runs strict scope mode, where a maker
+    # with no partner record is refused everything but safety stops, so without these only
+    # Unitree and Deep Robotics robots answered COME HERE / GO TO DOCK. Agility stays the
+    # one deliberately limited partner, to show a maker's limits being respected.
+    ("AgiBot (demo)", "AgiBot", ControlTransport.ROS2,
+     [APIScope.TELEMETRY, APIScope.STATE, APIScope.ESTOP, APIScope.MISSION]),
+    ("Fourier Robotics (demo)", "Fourier Robotics", ControlTransport.ROS2,
+     [APIScope.TELEMETRY, APIScope.STATE, APIScope.ESTOP, APIScope.MISSION]),
+    ("MagicLab (demo)", "MagicLab", ControlTransport.ROS2,
+     [APIScope.TELEMETRY, APIScope.STATE, APIScope.ESTOP, APIScope.MISSION]),
 ]
 
 _sim_task: asyncio.Task | None = None
