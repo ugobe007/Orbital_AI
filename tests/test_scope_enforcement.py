@@ -151,3 +151,20 @@ def test_edge_allows_control_when_granted():
     agent = EdgeAgent([binding], cloud=CloudSync(enabled=False))
     res = agent.tick(_frame({"rbt-z": Pose2D(0.2, 0.0)}), {"rbt-z": Pose2D(0.0, 0.0)})
     assert res[0]["action"] == "correct" and adapter.commands
+
+
+def test_every_demo_robot_maker_can_be_sent_on_missions_in_strict_mode():
+    """Production runs strict scope mode: a maker with no partner record is refused everything
+    but safety stops. Every maker on the demo floor has a demo record granting missions, except
+    Agility, kept deliberately limited to show a maker's limits being respected."""
+    from orbital_cloud.main import _DEMO_OEMS
+    from orbital_cloud.models import APIScope
+    from orbital_cloud.simulator import prime
+    from orbital_cloud.store import store
+
+    prime()
+    granted = {vendor: set(scopes) for _, vendor, _, scopes in _DEMO_OEMS}
+    for robot in store.robots.values():
+        assert robot.vendor in granted, f"{robot.vendor} has no demo partner record"
+        if robot.vendor != "Agility Robotics":
+            assert APIScope.MISSION in granted[robot.vendor], robot.vendor
