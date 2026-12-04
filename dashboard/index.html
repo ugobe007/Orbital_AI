@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <link rel="stylesheet" href="/tw.css?v=20261027d" />
-  <link rel="stylesheet" href="/styles.css?v=20261204e" />
+  <link rel="stylesheet" href="/styles.css?v=20261204h" />
 </head>
 <body class="console min-h-screen text-ink">
   <header class="topbar">
@@ -41,6 +41,10 @@
       <button id="btn-dispatch" class="btn btn-primary">Dispatch task</button>
     </div>
     <div id="stats" class="statusbar" aria-label="Fleet status"></div>
+    <div class="chirp-band" id="chirp-band" title="Pingcast's chirp: the sound that opens every call. It flashes when a call goes on the air.">
+      <button class="chirp-what" id="chirp-what" type="button" aria-haspopup="dialog">〰 What is this wave?</button>
+      <span class="chirp-live" id="chirp-live" aria-live="polite"></span>
+    </div>
   </header>
 
   <main class="console-main">
@@ -166,6 +170,35 @@
   <div id="modal-sign-in" class="modal hidden"><div class="modal-card"></div></div>
   <div id="modal-wizard" class="modal hidden"><div class="modal-card modal-card-lg"></div></div>
 
+  <dialog id="chirp-dlg" class="key-dlg chirp-dlg" aria-labelledby="chirp-title">
+    <div class="key-dlg-head">
+      <div><h2 id="chirp-title">The wave is a chirp: how every Pingcast call starts</h2>
+        <p>The band under the status bar draws it, and flashes each time a call goes on the air on this floor.</p></div>
+      <button class="key-close" id="chirp-close" aria-label="Close">✕</button>
+    </div>
+    <div class="chirp-body">
+      <svg class="chirp-fig" viewBox="0 0 640 150" aria-label="A call on the air: a 6 ms chirp sweeping from 18 to 24 kHz, then 8 bytes: call number, the encrypted target and command, and the signature">
+        <text x="10" y="18" font-size="12" fill="#676C72">pitch</text>
+        <text x="10" y="40" font-size="11" fill="#676C72">24 kHz</text><text x="10" y="118" font-size="11" fill="#676C72">18 kHz</text>
+        <path d="M60 112 Q120 108 150 90 T230 36" fill="none" stroke="#1D4ED8" stroke-width="4" stroke-linecap="round"/>
+        <text x="60" y="140" font-size="12" fill="#111418" font-weight="600">1 · chirp, 6 ms</text>
+        <g font-size="11" font-family="IBM Plex Mono, monospace">
+          <rect x="262" y="58" width="72" height="34" fill="#DCE5FB"/><text x="298" y="79" text-anchor="middle">call #</text>
+          <rect x="336" y="58" width="72" height="34" fill="#0F1E4A"/><text x="372" y="79" text-anchor="middle" fill="#FFFFFF">🔒 2 bytes</text>
+          <rect x="410" y="58" width="150" height="34" fill="#EEF0EC"/><text x="485" y="79" text-anchor="middle">signature (4 bytes)</text>
+        </g>
+        <text x="262" y="140" font-size="12" fill="#111418" font-weight="600">2 · 8 bytes: call number, encrypted command, signature</text>
+        <text x="575" y="18" font-size="12" fill="#676C72" text-anchor="end">time →</text>
+      </svg>
+      <ul>
+        <li><b>Above hearing.</b> Every call opens with a chirp: a 6 ms sweep from 18 to 24 kHz, too high for people to hear.</li>
+        <li><b>Who is calling.</b> Each device sweeps in its own pattern, its sweep ID, so a robot knows who is calling before it reads a single byte.</li>
+        <li><b>How far away.</b> The sweep rises steadily, so a robot can time when it arrives to within microseconds. Time × the speed of sound = distance: that is the ±centimetre figure in the Pingcast panel.</li>
+        <li><b>What it says.</b> After the chirp come 8 bytes: the call number, the target and command (encrypted: a listener without the key hears two bytes that mean nothing), and the signature that proves who sent it.</li>
+        <li><b>The lanes.</b> Safety commands, robot reports and beacon timing each have their own slice of the band, so they never talk over each other. The Signal lanes strip in the Pingcast panel shows them live.</li>
+      </ul>
+    </div>
+  </dialog>
   <dialog id="map-key" class="key-dlg" aria-labelledby="map-key-title">
     <div class="key-dlg-head">
       <div><h2 id="map-key-title">Map key</h2><p>What every colour and symbol on the live floor means.</p></div>
@@ -173,7 +206,7 @@
     </div>
     <div class="key-grid" id="key-grid"></div>
   </dialog>
-  <script src="/app.js?v=20261204e"></script>
+  <script src="/app.js?v=20261204h"></script>
   <script>
     // Optional add-ons named by the server (none by default).
     fetch("/api/plugins").then((r) => (r.ok ? r.json() : { scripts: [] })).then((p) => {
