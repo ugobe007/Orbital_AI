@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <link rel="stylesheet" href="/tw.css?v=20261027d" />
-  <link rel="stylesheet" href="/styles.css?v=20261204a" />
+  <link rel="stylesheet" href="/styles.css?v=20261204d" />
 </head>
 <body class="console min-h-screen text-ink">
   <header class="topbar">
@@ -50,7 +50,7 @@
           <div id="sequence-bar" class="seq-line"></div>
           <div class="map-tools">
             <button id="btn-zones" class="tool-btn" aria-expanded="false">Zones</button>
-            <button id="btn-legend" class="tool-btn" aria-expanded="true">Key</button>
+            <button id="btn-legend" class="tool-btn key-btn" aria-haspopup="dialog"><span aria-hidden="true">ⓘ</span> Map key: what the symbols mean</button>
             <button id="btn-fullscreen" class="tool-btn" title="Show the floor full screen">Full screen</button>
           </div>
         </div>
@@ -61,10 +61,6 @@
 
         </div>
         <div class="map-hint">Click a robot to select it. With a robot selected, click the floor to send it there.</div>
-        <details id="map-key" class="map-key" open>
-          <summary>Map key <span>what every colour and symbol on the floor means</span></summary>
-          <div class="key-grid" id="key-grid"></div>
-        </details>
       </div>
 
       <aside class="side">
@@ -168,7 +164,14 @@
   <div id="modal-sign-in" class="modal hidden"><div class="modal-card"></div></div>
   <div id="modal-wizard" class="modal hidden"><div class="modal-card modal-card-lg"></div></div>
 
-  <script src="/app.js?v=20261204a"></script>
+  <dialog id="map-key" class="key-dlg" aria-labelledby="map-key-title">
+    <div class="key-dlg-head">
+      <div><h2 id="map-key-title">Map key</h2><p>What every colour and symbol on the live floor means.</p></div>
+      <button class="key-close" id="map-key-close" aria-label="Close the map key">✕</button>
+    </div>
+    <div class="key-grid" id="key-grid"></div>
+  </dialog>
+  <script src="/app.js?v=20261204d"></script>
   <script>
     // Optional add-ons named by the server (none by default).
     fetch("/api/plugins").then((r) => (r.ok ? r.json() : { scripts: [] })).then((p) => {

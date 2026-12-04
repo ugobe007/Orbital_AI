@@ -897,14 +897,17 @@ function keyGlyph(svg) {
   return `<svg class="key-glyph" viewBox="-0.6 -0.6 1.2 1.2" aria-hidden="true">${svg}</svg>`;
 }
 function keyGroupHTML(title, rows, id) {
-  return `<section class="key-group"${id ? ` id="${id}"` : ""}><h3>${esc(title)}</h3>` +
+  return `<section class="key-group${id ? " wide" : ""}"${id ? ` id="${id}"` : ""}><h3>${esc(title)}</h3>` +
     rows.map(([svg, text]) => `<div class="key-row">${keyGlyph(svg)}<span>${esc(text)}</span></div>`).join("") + `</section>`;
 }
 function mapKeyHTML() {
   return KEY_GROUPS.map(([title, rows]) => keyGroupHTML(title, rows)).join("");
 }
 // Plugins that draw on the map add their own group to the key.
-window.orbitalMapKey = { glyph: keyGlyph, add(id, title, rows) {
+window.orbitalMapKey = { glyph: keyGlyph, open() {
+  const dlg = document.getElementById("map-key");
+  if (dlg && !dlg.open) dlg.showModal();
+}, add(id, title, rows) {
   const grid = document.getElementById("key-grid");
   if (!grid || document.getElementById(id)) return;
   grid.insertAdjacentHTML("beforeend", keyGroupHTML(title, rows, id));
@@ -2067,20 +2070,12 @@ function wireViews() {
     renderMap();
   });
 
-  // Map key: open under the floor by default; the Key button folds it away or brings it back.
+  // Map key: a pop-up window, opened from the button above the map (or from a plugin's panel).
   const legendBtn = $("#btn-legend"), mapKey = $("#map-key");
   $("#key-grid").innerHTML = mapKeyHTML();
-  try { if (localStorage.getItem("orbital.mapKey") === "closed") mapKey.open = false; } catch { /* storage off */ }
-  const syncKey = () => {
-    legendBtn.setAttribute("aria-expanded", String(mapKey.open));
-    try { localStorage.setItem("orbital.mapKey", mapKey.open ? "open" : "closed"); } catch { /* storage off */ }
-  };
-  mapKey.addEventListener("toggle", syncKey);
-  syncKey();
-  legendBtn.onclick = () => {
-    mapKey.open = !mapKey.open;
-    if (mapKey.open) mapKey.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  };
+  legendBtn.onclick = () => window.orbitalMapKey.open();
+  $("#map-key-close").onclick = () => mapKey.close();
+  mapKey.addEventListener("click", (e) => { if (e.target === mapKey) mapKey.close(); });   // click outside the window
   const zonesBtn = $("#btn-zones"), drawer = $("#zone-bar");
   zonesBtn.onclick = () => {
     drawer.hidden = !drawer.hidden;
