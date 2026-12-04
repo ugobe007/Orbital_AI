@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <link rel="stylesheet" href="/tw.css?v=20261027d" />
-  <link rel="stylesheet" href="/styles.css?v=20261130e" />
+  <link rel="stylesheet" href="/styles.css?v=20261204a" />
 </head>
 <body class="console min-h-screen text-ink">
   <header class="topbar">
@@ -50,7 +50,7 @@
           <div id="sequence-bar" class="seq-line"></div>
           <div class="map-tools">
             <button id="btn-zones" class="tool-btn" aria-expanded="false">Zones</button>
-            <button id="btn-legend" class="tool-btn" aria-expanded="false">Legend</button>
+            <button id="btn-legend" class="tool-btn" aria-expanded="true">Key</button>
             <button id="btn-fullscreen" class="tool-btn" title="Show the floor full screen">Full screen</button>
           </div>
         </div>
@@ -58,28 +58,13 @@
         <div id="zone-bar" class="zone-drawer" hidden></div>
         <div id="map-stage" class="map-stage">
           <svg id="map" class="select-none" style="touch-action: none;"></svg>
-          <div id="map-legend" class="legend-pop" hidden>
-            <span><i class="lg-dot" style="background:#16A34A"></i>robot · green working, amber idle, grey between tasks, red stopped</span>
-            <span><i class="lg-dot" style="background:#16A34A;opacity:.42"></i>faded: needs nothing from you (idle, charging, between tasks)</span>
-            <span><i class="lg-dot" style="background:#DC2626;box-shadow:0 0 0 2px #fff,0 0 0 4px #DC2626"></i>red ring: stopped until someone resumes it</span>
-            <span><i class="lg-ring" style="border-color:#B45309"></i>lead robot (★)</span>
-            <span><i class="lg-ring" style="border-color:#6B7078"></i>where the robot thinks it is (drift)</span>
-            <span><i class="lg-box" style="border-color:#1D4ED8;background:#DBE4FB"></i>pick / drop station</span>
-            <span><i class="lg-line" style="background:#1D4ED8"></i>camera-guided path to a waypoint</span>
-            <span><i class="lg-box" style="background:#C9CCC6;border-color:#8A8F88"></i>storage rack</span>
-            <span><i class="lg-box dashed" style="border-color:#DC2626;background:#DC262622"></i>keep-out zone</span>
-            <span><i class="lg-box dashed" style="border-color:#D97706;background:#D9770622"></i>slow zone</span>
-            <span><i class="lg-box" style="border-color:#A16207;background:#FACC15"></i>forklift, labelled with what it's doing</span>
-            <span><i class="lg-box" style="border-color:#6B4423;background:#E8C48A"></i>pallet (green check = delivered, waiting for the truck)</span>
-            <span><i class="lg-box" style="border-color:#1D4ED8;background:#EEF2FF;border-style:dashed"></i>dock lane (outbound drop spot)</span>
-            <span><i class="lg-box" style="border-color:#52525B;background:#FAFAFA"></i>truck at the dock door, loading pallets</span>
-            <span><i class="lg-box" style="border-color:#0891B2;background:#0891B22e"></i>other tracked object (cart, …)</span>
-            <span><i class="lg-box" style="border-color:#4A4F5780;background:#6B707852"></i>floor blocked, seen by cameras</span>
-            <span><span style="color:#DB2777">◆</span>person · robots slow nearby, stop up close</span>
-            <span><span class="mono" style="color:#6D28D9">◹</span>overhead camera</span>
-          </div>
+
         </div>
         <div class="map-hint">Click a robot to select it. With a robot selected, click the floor to send it there.</div>
+        <details id="map-key" class="map-key" open>
+          <summary>Map key <span>what every colour and symbol on the floor means</span></summary>
+          <div class="key-grid" id="key-grid"></div>
+        </details>
       </div>
 
       <aside class="side">
@@ -183,7 +168,7 @@
   <div id="modal-sign-in" class="modal hidden"><div class="modal-card"></div></div>
   <div id="modal-wizard" class="modal hidden"><div class="modal-card modal-card-lg"></div></div>
 
-  <script src="/app.js?v=20261201a"></script>
+  <script src="/app.js?v=20261204a"></script>
   <script>
     // Optional add-ons named by the server (none by default).
     fetch("/api/plugins").then((r) => (r.ok ? r.json() : { scripts: [] })).then((p) => {
