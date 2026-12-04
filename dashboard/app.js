@@ -18,6 +18,8 @@ const state = {
   ws: null,
   map: null,
   selectedRobot: null,
+  mapCard: null,        // { kind: "robot" | "forklift", id } shown as a small card on the map
+  mapPos: {},           // where each robot ("r:id") and forklift ("o:id") was last drawn, in map units
   orch: null,
   oems: [],
   catalog: null,        // /oem-catalog: vendors + scopes + transports + default policies
@@ -489,6 +491,102 @@ function renderControlPanel() {
   }
 }
 
+// ── map card: click a robot or forklift for a short "who is this, what is it doing" ───────────
+// What each robot model is, in plain words (the fleet in config.py; others fall back to type).
+const ROBOT_ABOUT = {
+  "G1": "A small humanoid: walks on two legs and works with two arms.",
+  "A2": "A full-size humanoid that walks on two legs.",
+  "A2-W": "A humanoid upper body on a wheeled base, for carrying and handing over items.",
+  "Digit": "A two-legged humanoid built for moving totes and boxes.",
+  "Lite3": "A four-legged robot dog, used here for patrols and inventory checks.",
+  "GR-1": "A full-size humanoid that walks on two legs.",
+  "MagicDog": "A four-legged robot dog.",
+  "Go2": "A four-legged robot dog.",
+};
+const INDUSTRY_JOB = {
+  Humanoids: "Picks and hands over items at the racks.",
+  Delivery: "Carries totes between the racks and the dock.",
+  Inventory: "Walks the aisles checking stock on the shelves.",
+  Cleaning: "Keeps the aisles clear and clean.",
+};
+// Add-ons (such as Pingcast) can add a section: fn(kind, id) returns HTML or "".
+window.orbitalMapCard = window.orbitalMapCard || { extras: [] };
+
+function openMapCard(kind, id) { state.mapCard = { kind, id }; renderMapCard(true); }
+function closeMapCard() { state.mapCard = null; renderMapCard(true); }
+
+function renderMapCard(rebuild) {
+  const stage = $("#map-stage");
+  if (!stage) return;
+  let card = $("#map-card");
+  const mc = state.mapCard;
+  const r = mc?.kind === "robot" ? robotById(mc.id) : null;
+  const o = mc?.kind === "forklift" ? state.objects.find((x) => x.id === mc.id) : null;
+  if (!mc || (!r && !o)) { if (card) card.remove(); if (mc && !r && !o) state.mapCard = null; return; }
+  const key = `${mc.kind}|${mc.id}`;
+  if (!card || card.dataset.key !== key || rebuild) {
+    if (card) card.remove();
+    card = el(`<div id="map-card" class="map-card" role="dialog" aria-label="${mc.kind === "robot" ? "Robot" : "Forklift"} details"></div>`);
+    card.dataset.key = key;
+    card.innerHTML = `
+      <div class="mc-head">
+        <div class="min-w-0"><div class="mc-title" data-c="title"></div><div class="mc-sub" data-c="sub"></div></div>
+        <button class="mc-x" data-act="close" aria-label="Close">×</button>
+      </div>
+      <div class="mc-what" data-c="what"></div>
+      <div class="mc-label">Doing now</div>
+      <div class="mc-doing" data-c="doing"></div>
+      <div class="mc-stats" data-c="stats"></div>
+      <div class="mc-extra" data-c="extra"></div>
+      ${mc.kind === "robot" ? `<div class="mc-actions"><button data-base="mc-btn" data-act="toggle"></button><button class="mc-btn" data-act="details">Full details</button></div>
+      <div class="mc-foot">Click the floor to send it there.</div>` : ""}`;
+    card.querySelector('[data-act="close"]').onclick = closeMapCard;
+    if (r) {
+      const id = r.id;
+      card.querySelector('[data-act="toggle"]').onclick = () => { const cur = robotById(id); if (cur) quickControl(cur, cur.state === "halted" ? "resume" : "estop"); };
+      card.querySelector('[data-act="details"]').onclick = () => openRobot(id);
+    }
+    // keep clicks on the card from reaching the floor underneath
+    card.addEventListener("pointerdown", (e) => e.stopPropagation());
+    stage.appendChild(card);
+  }
+  const extra = window.orbitalMapCard.extras.map((f) => { try { return f(mc.kind, mc.id) || ""; } catch { return ""; } }).join("");
+  if (r) {
+    patch(card, '[data-c="title"]', `${esc(r.vendor)} ${esc(r.model)} ${inlineStatus(STATE_LABEL[r.state] || r.state, STATE_COLOR[r.state] || "#4A4F57")}`);
+    patch(card, '[data-c="sub"]', `${esc(r.id)}${r.fleet_role === "lead" ? " · leads the fleet" : ""}${r.simulated ? " · simulated" : ""}`);
+    patch(card, '[data-c="what"]', `${esc(ROBOT_ABOUT[r.model] || `A ${r.industry.toLowerCase()} robot.`)} ${esc(INDUSTRY_JOB[r.industry] || "")}`);
+    patch(card, '[data-c="doing"]', esc(robotDoing(r)) + (r.state !== "halted" && r.current_task && r.current_task !== r.mission
+      ? `<div class="mc-task"><span style="color:${PHASE_COLOR[r.mission_phase] || "#80858C"}">●</span> ${esc(r.current_task)}</div>` : ""));
+    patch(card, '[data-c="stats"]', `<div><span>Battery</span><b>${Math.round(r.battery_pct)}%</b></div>` +
+      `<div><span>Speed</span><b>${r.state === "active" ? (r.speed_mps ?? 0).toFixed(1) : "0.0"} m/s</b></div>` +
+      `<div><span>Waypoints</span><b>${(r.waypoints || []).length || "none"}</b></div>`);
+    toggleButtonState(card.querySelector('[data-act="toggle"]'), r);
+  } else {
+    const v = Math.hypot(o.vx, o.vy);
+    const here = state.mapPos[`o:${o.id}`];
+    const near = state.robots.filter((rb) => { const q = state.mapPos[`r:${rb.id}`]; return q && here && Math.hypot(q.x - here.x, q.y - here.y) < 3; });
+    patch(card, '[data-c="title"]', `Forklift ${esc(o.id.replace(/^forklift-?/i, ""))}`);
+    patch(card, '[data-c="sub"]', `${esc(o.id)} · driven by a person`);
+    patch(card, '[data-c="what"]', "Moves pallets between the racks, the dock and the truck. Orbital sees it through the overhead cameras, and robots give it room.");
+    patch(card, '[data-c="doing"]', esc(o.activity || (v > 0.05 ? "Driving" : "Parked")));
+    patch(card, '[data-c="stats"]', `<div><span>Speed</span><b>${v.toFixed(1)} m/s</b></div>` +
+      `<div><span>Robots near</span><b>${near.length ? near.map((x) => esc(x.id)).join(", ") : "none"}</b></div>` +
+      `<div><span>Seen by</span><b>cameras, ${(o.confidence * 100).toFixed(0)}% sure</b></div>`);
+  }
+  patch(card, '[data-c="extra"]', extra);
+  card.querySelector('[data-c="extra"]').hidden = !extra;
+  // Sit beside the robot or forklift and follow it; flip sides near the edge of the map.
+  const pos = state.mapPos[mc.kind === "robot" ? `r:${mc.id}` : `o:${mc.id}`];
+  const svg = $("#map"), ctm = svg?.getScreenCTM();
+  if (!pos || !ctm) return;
+  const pt = new DOMPoint(pos.x, pos.y).matrixTransform(ctm);
+  const sr = stage.getBoundingClientRect(), w = card.offsetWidth, h = card.offsetHeight;
+  let x = pt.x - sr.left + 22, y = pt.y - sr.top - 24;
+  if (x + w > sr.width - 6) x = pt.x - sr.left - 22 - w;
+  y = Math.max(6, Math.min(y, sr.height - h - 6));
+  card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
 // ── warehouse map ──────────────────────────────────────────────────────────────
 const ZONE_COLOR = { keepout: "#DC2626", slow: "#D97706" };
 const OBJECT_COLOR = { pallet: "#A16207", forklift: "#CA8A04", cart: "#0891B2", person: "#DB2777", default: "#4A4F57" };
@@ -674,6 +772,7 @@ function drawMap(full) {
     stat.innerHTML = mapStaticLayer(m, W, H, yard, Y);
   }
   dyn.innerHTML = mapLiveLayer(m, H, yard, Y);
+  renderMapCard();
 }
 
 // How each kind of obstacle in a venue template is drawn (see orbital_cloud/venues.py).
@@ -807,7 +906,10 @@ function mapLiveLayer(m, H, yard, Y) {
       continue;
     }
     if (o.label === "forklift" || o.label === "pallet") {
-      p.push(`<g class="map-object"><title>${tip}</title>`);
+      if (o.label === "forklift") state.mapPos[`o:${o.id}`] = { x: cx, y: cy };
+      p.push(o.label === "forklift"
+        ? `<g class="map-object" data-object="${esc(o.id)}" style="cursor:pointer"><title>${esc(o.id)}: click for details</title>`
+        : `<g class="map-object"><title>${tip}</title>`);
       p.push(o.label === "forklift" ? forkliftGlyph(o, cx, cy, deg) : palletGlyph(o, cx, cy, deg));
       p.push(`</g>`);
       continue;
@@ -858,6 +960,7 @@ function mapLiveLayer(m, H, yard, Y) {
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 380);
   for (const r of state.robots) {
     const { ex, ins } = pose[r.id];
+    state.mapPos[`r:${r.id}`] = { x: ex.x, y: Y(ex.y) };
     const selected = r.id === state.selectedRobot;
     // Hand-off link: dashed amber line to the peer that received this robot's payload.
     const partner = r.handoff_partner ? pose[r.handoff_partner] : null;
@@ -1128,10 +1231,21 @@ function wireMap() {
   // The map redraws many times a second, so a robot can be replaced by a fresh element between
   // press and release and the browser then drops the click. Select on press instead.
   let selectedOnPress = false;
+  // The robot or forklift under the pointer, even beneath a person's halo or a label drawn on top.
+  const hitAt = (e) => {
+    for (const n of document.elementsFromPoint(e.clientX, e.clientY)) {
+      const h = n.closest?.("#map [data-robot], #map [data-object]");
+      if (h) return h;
+    }
+    return null;
+  };
   svg.addEventListener("pointerdown", (e) => {
-    const id = state.zoneDraft ? null : e.target.closest("[data-robot]")?.getAttribute("data-robot");
-    selectedOnPress = !!id;
-    if (id) selectRobot(id);
+    const hit = state.zoneDraft ? null : hitAt(e);
+    const id = hit?.getAttribute("data-robot");
+    const obj = hit?.getAttribute("data-object");
+    selectedOnPress = !!(id || obj);
+    if (id) { selectRobot(id); openMapCard("robot", id); }
+    else if (obj) openMapCard("forklift", obj);
   });
   svg.addEventListener("click", (e) => {
     if (state.zoneDraft) {
@@ -1145,7 +1259,8 @@ function wireMap() {
       if (cap && $("#zone-cap")) $("#zone-cap").value = cap;
       return;
     }
-    if (selectedOnPress || e.target.closest("[data-robot]")) { selectedOnPress = false; return; }
+    if (selectedOnPress || hitAt(e)) { selectedOnPress = false; return; }
+    closeMapCard();
     if (state.selectedRobot) {
       const p = clickToWorld(e, svg);
       if (p.y > state.map.height_m) return;      // the truck yard is outside the floor
@@ -2206,6 +2321,8 @@ function wireViews() {
   };
   // Visitor demo stops count down in the robot panel.
   setInterval(() => { if (state.demoStops[state.selectedRobot]) renderControlPanel(); }, 1000);
+  setInterval(() => { if (state.mapCard) renderMapCard(); }, 700);         // keeps add-on lines fresh
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.mapCard) closeMapCard(); });
 }
 
 let _embedRenderTimer = null;
