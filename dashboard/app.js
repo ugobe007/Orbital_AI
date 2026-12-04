@@ -939,6 +939,9 @@ const KEY_GROUPS = [
     [`<rect x="-0.5" y="-0.4" width="1" height="0.8" fill="#D97706" fill-opacity="0.18" stroke="#D97706" stroke-width="0.06" stroke-dasharray="0.22 0.14"/>`, "Amber dashed area: slow zone, with its speed limit."],
     [`<rect x="-0.5" y="-0.4" width="1" height="0.8" fill="#6B707852" stroke="#4A4F5780" stroke-width="0.04"/>`, "Dark grey patch: floor blocked, seen by the cameras."],
   ]],
+  ["Sound", [
+    [`<path d="M-0.55 0.15 Q-0.3 0.12 -0.15 0 T0.25 -0.3 T0.5 0.2" fill="none" stroke="#1D4ED8" stroke-width="0.07" stroke-linecap="round"/>`, "The wave under the status bar: a chirp, the sound that opens every Pingcast call. It flashes when a call goes on the air. Click \u201cWhat is this wave?\u201d for more."],
+  ]],
   ["Cameras", [
     [`<circle r="0.56" fill="none" stroke="#6D28D9" stroke-width="0.03" stroke-dasharray="0.2 0.22" opacity="0.5"/><rect x="-0.26" y="-0.19" width="0.52" height="0.38" rx="0.08" fill="#F3F0FF" stroke="#6D28D9" stroke-width="0.045"/><circle r="0.11" fill="none" stroke="#6D28D9" stroke-width="0.05"/>`, "Violet: an overhead camera, with the area it covers. The cameras say where every robot really is."],
     [`<rect x="-0.17" y="-0.17" width="0.34" height="0.34" fill="#16A34A" fill-opacity="0.25" stroke="#16A34A" stroke-width="0.05" transform="rotate(45)"/>`, "Green numbered diamond: a floor marker the cameras agree on."],
@@ -2175,6 +2178,24 @@ function wireViews() {
   const legendBtn = $("#btn-legend"), mapKey = $("#map-key");
   $("#key-grid").innerHTML = mapKeyHTML();
   legendBtn.onclick = () => window.orbitalMapKey.open();
+  // The chirp band: what the wave means, and a flash each time a call goes on the air.
+  const chirpDlg = $("#chirp-dlg");
+  if (chirpDlg) {
+    $("#chirp-what").onclick = () => chirpDlg.showModal();
+    $("#chirp-close").onclick = () => chirpDlg.close();
+    chirpDlg.addEventListener("click", (e) => { if (e.target === chirpDlg) chirpDlg.close(); });
+  }
+  let chirpOff = 0;
+  window.addEventListener("orbital:onair", (e) => {
+    const band = $("#chirp-band"), live = $("#chirp-live");
+    if (!band || !live) return;
+    const d = e.detail || {};
+    live.textContent = d.text || "call on the air";
+    band.classList.toggle("safety", !!d.safety);
+    band.classList.add("on-air");
+    clearTimeout(chirpOff);
+    chirpOff = setTimeout(() => band.classList.remove("on-air", "safety"), 1400);
+  });
   $("#map-key-close").onclick = () => mapKey.close();
   mapKey.addEventListener("click", (e) => { if (e.target === mapKey) mapKey.close(); });   // click outside the window
   const zonesBtn = $("#btn-zones"), drawer = $("#zone-bar");

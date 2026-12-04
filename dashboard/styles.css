@@ -458,7 +458,22 @@ body.console { background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http:
 
 /* Header: lighter rule, and a row of calls going out underneath it. */
 .topbar { border-bottom: 0; box-shadow: 0 1px 0 var(--card-line); }
-.topbar::after { content: ""; display: block; height: 14px; background: #FFFFFF var(--chirp-band) repeat-x left center / 240px 14px; border-top: 1px solid var(--card-line); }
+/* The chirp band: Pingcast's call-opening sweep, labelled, flashing when a call goes on the air. */
+.chirp-band { position: relative; display: flex; align-items: center; gap: 10px; height: 22px; padding: 0 12px;
+  background: #FFFFFF var(--chirp-band) repeat-x left center / 240px 14px; border-top: 1px solid var(--card-line); transition: background-color .25s; }
+.chirp-what { position: relative; z-index: 1; border: 1px solid #C7D5FA; background: #FFFFFF; color: #1D4ED8; font: 600 11.5px/1 inherit; padding: 3px 8px; cursor: pointer; }
+.chirp-what:hover { background: #EEF2FF; }
+.chirp-live { position: relative; z-index: 1; font: 500 11px/1 "IBM Plex Mono", monospace; color: #1D4ED8; background: #FFFFFF; padding: 2px 6px; opacity: 0; transition: opacity .3s; }
+.chirp-band.on-air { background-color: #E8EEFD; }
+.chirp-band.on-air.safety { background-color: #FDECEC; }
+.chirp-band.on-air .chirp-live { opacity: 1; }
+.chirp-band.on-air.safety .chirp-live { color: #B91C1C; }
+.chirp-dlg { width: min(760px, calc(100vw - 48px)); }
+.chirp-body { padding: 14px 22px 20px; font-size: 13px; line-height: 1.45; color: #3A3F46; }
+.chirp-fig { width: 100%; height: auto; margin-bottom: 10px; }
+.chirp-body ul { margin: 0; padding-left: 18px; }
+.chirp-body li { margin-bottom: 6px; }
+body.embed-mode .chirp-band { display: none; }
 .view-tab { border-bottom-width: 3px; border-radius: 8px 8px 0 0; }
 .view-tab.on { border-bottom-color: var(--azure); color: var(--navy); }
 .btn { border-radius: 10px; padding: 7px 14px; }
