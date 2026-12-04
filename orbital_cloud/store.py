@@ -156,6 +156,34 @@ class RobotRuntime:
         )
 
 
+
+def _took(seconds: float) -> str:
+    s = max(0, round(seconds))
+    return f"{s} s" if s < 90 else f"{round(s / 60)} min"
+
+
+def _cleared(alert, robot, settings, now: float) -> Optional[str]:
+    """Why an open alert no longer applies, or None while it still does."""
+    from .models import AlertType, RobotState
+    secs = now - (alert.ts or now)
+    after = _took(secs)
+    went_on = "it went on at once" if secs < 1 else f"it went on after {after}"
+    if robot is None:
+        return "The robot has left the fleet."
+    halted = robot.state == RobotState.HALTED
+    if alert.type == AlertType.HUMAN_PROXIMITY:
+        if not (halted and robot.error_code == "HUMAN_STOP"):
+            return f"The person stepped away; {went_on}."
+    elif alert.type == AlertType.DRIFT_EXCEEDED:
+        if robot.drift_delta_m < settings.halt_threshold_m and not (halted and robot.error_code in ("DRIFT_HALT", "AUTO_ESTOP")):
+            return f"Its position re-converged with the cameras; {went_on}."
+    elif alert.type == AlertType.LOW_BATTERY:
+        if robot.state == RobotState.CHARGING:
+            return f"It went to charge ({after} later)."
+        if robot.battery_pct >= settings.low_battery_pct:
+            return f"Battery back to {robot.battery_pct:.0f}%."
+    return None
+
 class Store:
     def __init__(
         self,
@@ -286,13 +314,36 @@ class Store:
             del self.alerts[200:]  # keep the last 200
             return alert
 
-    def acknowledge_alert(self, alert_id: str) -> bool:
+    def acknowledge_alert(self, alert_id: str, actor: Optional[str] = None) -> bool:
+        """An operator marks an alert handled. One the floor already resolved keeps its reason."""
         with self._lock:
             for alert in self.alerts:
                 if alert.id == alert_id:
                     alert.acknowledged = True
+                    if alert.resolved_at is None:
+                        alert.resolved_at = time.time()
+                        alert.resolution = f"Marked handled by {actor or 'an operator'}."
+                        alert.resolved_by = actor or "operator"
                     return True
             return False
+
+    def auto_resolve_alerts(self, now: Optional[float] = None) -> list[Alert]:
+        """Close the alerts whose cause has cleared, saying how: the person stepped away, the
+        position re-converged with the cameras, the robot went to charge. Hijack and ghost
+        alerts stay open for a person to look at. Returns the alerts closed this time."""
+        from .config import settings
+        now = time.time() if now is None else now
+        closed: list[Alert] = []
+        with self._lock:
+            for alert in self.alerts:
+                if alert.resolved_at is not None or alert.acknowledged:
+                    continue
+                robot = self.robots.get(alert.robot_id)
+                why = _cleared(alert, robot, settings, now)
+                if why:
+                    alert.resolved_at, alert.resolution, alert.resolved_by = now, why, "floor"
+                    closed.append(alert)
+        return closed
 
     def recent_alerts(self, limit: int = 50) -> list[Alert]:
         with self._lock:
@@ -300,7 +351,7 @@ class Store:
 
     def unacknowledged_alerts(self) -> list[Alert]:
         with self._lock:
-            return [a for a in self.alerts if not a.acknowledged]
+            return [a for a in self.alerts if not a.acknowledged and a.resolved_at is None]
 
     # ── Tasks ──────────────────────────────────────────────────────────────────
     def create_task(self, t: TaskIn, actor: Optional[str] = None) -> Task:

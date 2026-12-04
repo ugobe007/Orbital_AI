@@ -705,6 +705,13 @@ async def _tick(dt: float) -> list[AlertIn]:
     return alerts
 
 
+async def broadcast_resolved() -> None:
+    """Close alerts whose cause has cleared and tell every dashboard how they were resolved."""
+    closed = store.auto_resolve_alerts()
+    if closed:
+        await hub.broadcast({"type": "alerts_resolved", "alerts": [a.model_dump(mode="json") for a in closed]})
+
+
 # Jam watchdog. Every robot, person and forklift keeps clear of the others on its own rules, and
 # each rule is sound by itself, but together they can lock: a forklift waits for the people and
 # robots around it, the robots wait for the people and the forklift, and the people shuffle
@@ -815,6 +822,7 @@ async def _step(dt: float) -> None:
     for a in alerts:
         saved = store.add_alert(a)
         await hub.broadcast({"type": "alert", "alert": saved.model_dump(mode="json")})
+    await broadcast_resolved()
     # Building these messages costs real CPU on a shared-cpu machine; skip it while no
     # dashboard is connected (a runs update stays pending until one is).
     watching = hub.has_clients

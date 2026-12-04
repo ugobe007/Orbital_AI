@@ -371,8 +371,9 @@ async def oem_call_audit(
 
 
 @router.post("/alerts/{alert_id}/ack")
-async def ack_alert(alert_id: str, _role: Role = Depends(RequireOperator)) -> dict:
-    if not store.acknowledge_alert(alert_id):
+async def ack_alert(alert_id: str, _role: Role = Depends(RequireOperator),
+                    caller: Caller = Depends(CurrentCaller)) -> dict:
+    if not store.acknowledge_alert(alert_id, actor=caller.actor):
         raise HTTPException(status_code=404, detail="alert not found")
     return {"ok": True}
 

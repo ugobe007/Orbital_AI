@@ -370,6 +370,9 @@ async def run() -> None:
             continue
         try:
             status = orchestrator.evaluate()
+            closed = store.auto_resolve_alerts()       # also when the floor is a real one, not the sim
+            if closed:
+                await hub.broadcast({"type": "alerts_resolved", "alerts": [a.model_dump(mode="json") for a in closed]})
             await orchestrator.refresh_narrative()
             status = orchestrator.status()
             await hub.broadcast({"type": "orchestrator", "status": status.model_dump(mode="json")})
