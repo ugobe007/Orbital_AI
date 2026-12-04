@@ -431,6 +431,11 @@ class AlertIn(BaseModel):
 class Alert(AlertIn):
     id: str
     acknowledged: bool = False
+    # How the alert was closed: by the floor itself (the person stepped away, the position
+    # re-converged, the robot went to charge) or by an operator marking it handled.
+    resolved_at: Optional[float] = None
+    resolution: Optional[str] = None
+    resolved_by: Optional[str] = None     # "floor", or the operator who marked it handled
 
 
 class Waypoint(BaseModel):

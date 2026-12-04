@@ -80,3 +80,26 @@ def test_orchestrator_endpoints_exposed():
     run = client.post("/api/dashboard/orchestrator/run")
     assert run.status_code == 200
     assert "summary" in run.json()
+
+
+def test_alerts_close_themselves_once_the_cause_clears_and_say_how():
+    """A person stop closes once the robot moves on; drift once the position re-converges;
+    a hijack stays open for a person; an operator's 'handled' records who."""
+    from orbital_cloud.models import AlertIn, AlertSeverity, AlertType, RobotState
+    from orbital_cloud.store import Store
+
+    st = Store()
+    r = next(iter(st.robots.values()))
+    r.state, r.error_code = RobotState.HALTED, "HUMAN_STOP"
+    person = st.add_alert(AlertIn(robot_id=r.id, type=AlertType.HUMAN_PROXIMITY, severity=AlertSeverity.WARNING, ts=1000.0))
+    hijack = st.add_alert(AlertIn(robot_id=r.id, type=AlertType.HIJACK_SUSPECTED, ts=1000.0))
+    assert st.auto_resolve_alerts(now=1005.0) == []                 # still stopped for the person
+    r.state, r.error_code = RobotState.ACTIVE, None
+    closed = st.auto_resolve_alerts(now=1012.0)
+    assert [a.id for a in closed] == [person.id]
+    assert person.resolved_by == "floor" and "stepped away" in person.resolution and "12 s" in person.resolution
+    assert hijack.resolved_at is None                                # a person has to look at this one
+    assert [a.id for a in st.unacknowledged_alerts()] == [hijack.id]
+    assert st.acknowledge_alert(hijack.id, actor="bob")
+    assert hijack.resolved_by == "bob" and hijack.resolution == "Marked handled by bob."
+    assert st.unacknowledged_alerts() == []

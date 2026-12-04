@@ -1222,6 +1222,7 @@ async function ackAlert(id) {
   if (!a || a.acknowledged) return;
   await postJSON(`/api/dashboard/alerts/${id}/ack`);
   a.acknowledged = true;
+  if (!a.resolved_at) { a.resolved_at = Date.now() / 1000; a.resolution = "Marked handled by you."; a.resolved_by = "you"; }
 }
 const ALERT_TITLE = {
   drift_exceeded: "Drifted off its own map",
@@ -1235,7 +1236,7 @@ const ALERT_TITLE = {
 function alertGroups() {
   const groups = new Map();
   for (const a of state.alerts) {
-    if (a.acknowledged) continue;
+    if (a.acknowledged || a.resolved_at) continue;
     const k = `${a.robot_id}|${a.type}`;
     const g = groups.get(k) || { key: k, robotId: a.robot_id, type: a.type, severity: a.severity, latest: a, ids: [] };
     g.ids.push(a.id);
@@ -1246,7 +1247,47 @@ function alertGroups() {
   const rank = { critical: 0, warning: 1, info: 2 };
   return [...groups.values()].sort((x, y) => (rank[x.severity] - rank[y.severity]) || (y.latest.ts - x.latest.ts));
 }
+// Closed alerts, newest first, one row per robot + kind: how each was resolved.
+function resolvedGroups() {
+  const groups = new Map();
+  for (const a of state.alerts) {
+    if (!a.resolved_at) continue;
+    const k = `${a.robot_id}|${a.type}`;
+    const g = groups.get(k) || { key: k, robotId: a.robot_id, type: a.type, latest: a, n: 0 };
+    g.n += 1;
+    if (a.resolved_at > g.latest.resolved_at) g.latest = a;
+    groups.set(k, g);
+  }
+  return [...groups.values()].sort((x, y) => y.latest.resolved_at - x.latest.resolved_at);
+}
+const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+function renderResolved() {
+  const box = $("#alerts-resolved");
+  if (!box) return;
+  const done = resolvedGroups();
+  const sig = done.map((g) => `${g.key}:${g.n}:${g.latest.id}`).join(",");
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.hidden = !done.length;
+  const open = box.querySelector("details")?.open ?? true;
+  box.innerHTML = `<details${open ? " open" : ""}><summary>Resolved <span>${done.length}</span></summary>` +
+    done.slice(0, 8).map((g) => {
+      const r = robotById(g.robotId);
+      const who = r ? `${r.model} · ${r.id}` : g.robotId;
+      const by = g.latest.resolved_by === "floor" ? "cleared on its own" : "handled";
+      return `<div class="att done" data-robot="${esc(g.robotId)}">
+        <span class="tick" aria-hidden="true">✓</span>
+        <div class="att-main">
+          <div class="font-medium">${esc(ALERT_TITLE[g.type] || g.type)}${g.n > 1 ? ` <span class="att-times">×${g.n}</span>` : ""}</div>
+          <div class="att-how">${esc(g.latest.resolution || "")}</div>
+          <div class="att-meta">${esc(who)} · ${by} ${hhmm(g.latest.resolved_at)}</div>
+        </div>
+      </div>`;
+    }).join("") + `</details>`;
+  for (const row of box.querySelectorAll(".att.done")) row.onclick = () => { const r = robotById(row.dataset.robot); if (r) selectRobot(r.id); };
+}
 function renderAlerts() {
+  renderResolved();
   const groups = alertGroups();
   const count = $("#alert-count");
   if (count) { count.textContent = groups.length; count.classList.toggle("hot", groups.some((g) => g.severity === "critical")); }
@@ -1254,7 +1295,7 @@ function renderAlerts() {
   if (ackAllBtn) {
     ackAllBtn.classList.toggle("hidden", groups.length === 0);
     ackAllBtn.onclick = async () => {
-      await Promise.all(state.alerts.filter((a) => !a.acknowledged).map((a) => ackAlert(a.id)));
+      await Promise.all(state.alerts.filter((a) => !a.acknowledged && !a.resolved_at).map((a) => ackAlert(a.id)));
       renderAlerts(); renderStats();
     };
   }
@@ -1264,7 +1305,7 @@ function renderAlerts() {
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.innerHTML = "";
-  if (!groups.length) { box.appendChild(el(`<div class="att-empty">Nothing needs attention. The floor is running normally.</div>`)); return; }
+  if (!groups.length) { box.appendChild(el(`<div class="att-empty">Nothing open. The floor is running normally.</div>`)); return; }
   for (const g of groups.slice(0, 30)) {
     const r = robotById(g.robotId);
     const who = r ? `${r.model} · ${r.id}` : g.robotId;
@@ -1276,7 +1317,7 @@ function renderAlerts() {
           <div class="att-meta">${esc(who)} · last ${new Date(g.latest.ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}</div>
         </div>
         ${g.ids.length > 1 ? `<span class="att-times">×${g.ids.length}</span>` : ""}
-        <button class="panel-link self-start" data-act="clear" title="Mark as seen">Clear</button>
+        <button class="panel-link self-start" data-act="clear" title="Mark as handled: it moves to Resolved with your name">Handled</button>
       </div>`);
     row.onclick = () => { if (r) selectRobot(r.id); };
     row.querySelector('[data-act="clear"]').onclick = async (e) => {
@@ -1710,6 +1751,11 @@ function connectWS() {
       state.alerts.unshift(msg.alert); state.alerts = state.alerts.slice(0, 200);
       renderAlerts(); renderStats();
       const box = $("#alerts").firstChild; if (box) box.classList.add("flash");
+    }
+    else if (msg.type === "alerts_resolved") {
+      const byId = new Map(msg.alerts.map((a) => [a.id, a]));
+      state.alerts = state.alerts.map((a) => byId.get(a.id) || a);
+      renderAlerts(); renderStats();
     }
     else if (msg.type === "actions") { state.actions = msg.actions; renderActions(); }
     else if (msg.type === "runs") { state.runs = msg.runs; renderRuns(); }
@@ -2149,8 +2195,11 @@ async function init() {
   if (!EMBED) wireViews();
 
   if (!EMBED) {
-    state.alerts = await getJSON("/api/dashboard/alerts");
+    state.alerts = await getJSON("/api/dashboard/alerts?limit=200");
     renderAlerts();
+    setInterval(async () => {
+      try { state.alerts = await getJSON("/api/dashboard/alerts?limit=200"); renderAlerts(); renderStats(); } catch { /* next time */ }
+    }, 10000);
     await loadBenchmark();
     await loadCatalog();
     await loadOEMs();
