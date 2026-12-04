@@ -668,6 +668,9 @@ function drawMap(full) {
   if (full) {
     svg.setAttribute("viewBox", `0 ${-yard} ${W} ${H + yard}`);
     svg.style.aspectRatio = `${W} / ${H + yard}`;
+    // As wide as the panel allows, but never taller than the window: the floor keeps its shape
+    // and sits centred, with no empty bands of white either side of it.
+    svg.style.width = `min(100%, calc(max(560px, 100vh - 170px) * ${(W / (H + yard)).toFixed(4)}))`;
     stat.innerHTML = mapStaticLayer(m, W, H, yard, Y);
   }
   dyn.innerHTML = mapLiveLayer(m, H, yard, Y);

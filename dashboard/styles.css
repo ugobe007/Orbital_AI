@@ -326,7 +326,7 @@ button.stat.on .stat-val { color: #FFFFFF; }
 .zone-drawer[hidden] { display: none; }
 .map-stage { position: relative; padding: 8px 10px; }
 /* As wide as the panel allows; on short windows keep it at least 560px tall and let the page scroll. */
-.map-stage svg { display: block; width: 100%; max-height: max(560px, calc(100vh - 170px)); min-height: 280px; background: #FFFFFF; cursor: crosshair; }
+.map-stage svg { display: block; width: 100%; height: auto; margin: 0 auto; min-height: 280px; background: #FFFFFF; cursor: crosshair; box-shadow: 0 1px 2px rgba(17,20,24,.06), 0 6px 20px rgba(17,20,24,.06); }
 #sec-map:fullscreen { overflow: auto; background: #FFFFFF; }
 #sec-map:fullscreen .map-stage svg { max-height: calc(100vh - 150px); }
 .map-hint { padding: 0 14px 10px; font-size: 11.5px; color: var(--ink-dim); }
@@ -498,7 +498,7 @@ button.stat.on { background: var(--navy); }
 .kpi-sub { color: #676C72; }
 
 /* The floor. */
-.map-stage { padding: 12px 14px 6px; }
+.map-stage { padding: 14px 14px 8px; background: #F1F2EE; }
 .map-stage svg { border-radius: 12px; }
 .map-hint { padding: 2px 16px 12px; color: #676C72; }
 
