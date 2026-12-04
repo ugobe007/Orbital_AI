@@ -853,6 +853,63 @@ function mapLiveLayer(m, H, yard, Y) {
   return p.join("");
 }
 
+// ── map key ─────────────────────────────────────────────────────────────────────
+// Each glyph is drawn with the same shapes and colours the map uses, in map metres.
+const KEY_GROUPS = [
+  ["Robots", [
+    [`<circle r="0.36" fill="#16A34A" opacity="0.2"/><circle r="0.24" fill="#16A34A" stroke="#fff" stroke-width="0.06"/><line x1="0" y1="0" x2="0.4" y2="0" stroke="#111418" stroke-width="0.05"/>`, "Green: working. The glow means it's moving; the line shows which way it faces."],
+    [`<circle r="0.24" fill="#D97706" stroke="#fff" stroke-width="0.06"/>`, "Amber: idle, no task yet."],
+    [`<circle r="0.24" fill="#80858C" stroke="#fff" stroke-width="0.06"/>`, "Grey: between tasks, a short pause after a delivery."],
+    [`<circle r="0.24" fill="#1D4ED8" stroke="#fff" stroke-width="0.06"/>`, "Blue: charging."],
+    [`<circle r="0.24" fill="#DC2626" stroke="#fff" stroke-width="0.06"/>`, "Red: stopped while Orbital re-checks where it is. Starts again on its own."],
+    [`<circle r="0.42" fill="none" stroke="#DC2626" stroke-width="0.07"/><circle r="0.24" fill="#DC2626" stroke="#fff" stroke-width="0.06"/>`, "Red with a ring: stopped, worth a look. A person within 0.8 m (it goes on once they step away), an operator's stop, or drift. Click it to see why."],
+    [`<circle r="0.24" fill="#16A34A" stroke="#fff" stroke-width="0.06" opacity="0.42"/>`, "Faded: needs nothing from you."],
+    [`<circle r="0.34" fill="none" stroke="#B45309" stroke-width="0.06"/><circle r="0.24" fill="#16A34A" stroke="#fff" stroke-width="0.06"/>`, "Amber ring and ★: the lead robot."],
+    [`<circle r="0.46" fill="none" stroke="#1D4ED8" stroke-width="0.07"/><circle r="0.24" fill="#16A34A" stroke="#fff" stroke-width="0.06"/>`, "Blue ring: the robot you've selected."],
+    [`<line x1="-0.4" y1="0.2" x2="0.25" y2="-0.1" stroke="#80858C" stroke-width="0.03" stroke-dasharray="0.12 0.12"/><circle cx="-0.4" cy="0.2" r="0.16" fill="none" stroke="#4A4F57" stroke-width="0.045"/><circle cx="0.25" cy="-0.1" r="0.2" fill="#16A34A" stroke="#fff" stroke-width="0.05"/>`, "Small grey circle: where the robot thinks it is (drift)."],
+    [`<polyline points="-0.5,0.3 0,-0.1 0.5,0.1" fill="none" stroke="#1D4ED8" stroke-width="0.05" stroke-dasharray="0.25 0.18"/><circle cx="0.5" cy="0.1" r="0.16" fill="#1D4ED8"/>`, "Dashed blue line: route to an operator's waypoint."],
+  ]],
+  ["People and vehicles", [
+    [`<circle r="0.55" fill="#DB2777" opacity="0.1"/><path d="M0 -0.3 L0.26 0 L0 0.3 L-0.26 0 Z" fill="#DB2777" stroke="#fff" stroke-width="0.05"/>`, "Pink diamond: a person. Robots slow inside the pink circle and stop within 0.8 m."],
+    [`<rect x="-0.55" y="-0.3" width="0.8" height="0.6" rx="0.08" fill="#FACC15" stroke="#A16207" stroke-width="0.04"/><rect x="0.25" y="-0.22" width="0.3" height="0.06" fill="#52525B"/><rect x="0.25" y="0.16" width="0.3" height="0.06" fill="#52525B"/>`, "Yellow: a forklift, labelled with what it's doing. Robots and people give it room."],
+    [`<rect x="-0.35" y="-0.3" width="0.7" height="0.6" rx="0.04" fill="#E8C48A" stroke="#6B4423" stroke-width="0.04"/>`, "Brown box: a pallet. A green check means delivered, waiting for the truck."],
+    [`<rect x="-0.3" y="-0.55" width="0.6" height="1.1" rx="0.04" fill="#FAFAFA" stroke="#52525B" stroke-width="0.04"/>`, "White: the truck at the dock door."],
+    [`<rect x="-0.3" y="-0.25" width="0.6" height="0.5" rx="0.06" fill="#0891B22e" stroke="#0891B2" stroke-width="0.04"/>`, "Teal: any other tracked object, such as a cart."],
+  ]],
+  ["The floor", [
+    [`<rect x="-0.25" y="-0.55" width="0.5" height="1.1" rx="0.06" fill="#C9CCC6" stroke="#8A8F88" stroke-width="0.035"/>`, "Grey block: a storage rack."],
+    [`<rect x="-0.34" y="-0.34" width="0.68" height="0.68" rx="0.1" fill="#DBE4FB" stroke="#1D4ED8" stroke-width="0.04"/>`, "Blue square: a pick-up or drop-off station."],
+    [`<rect x="-0.5" y="-0.4" width="1" height="0.8" rx="0.06" fill="#EEF2FF" stroke="#1D4ED8" stroke-width="0.04" stroke-dasharray="0.16 0.1"/>`, "Dashed blue box: a dock lane, where outbound pallets go."],
+    [`<circle r="0.42" fill="#1D4ED8" opacity="0.16"/><text y="0.16" fill="#1D4ED8" font-size="0.5" text-anchor="middle">⚡</text>`, "⚡: a charger."],
+    [`<rect x="-0.5" y="-0.4" width="1" height="0.8" fill="#DC2626" fill-opacity="0.18" stroke="#DC2626" stroke-width="0.06" stroke-dasharray="0.22 0.14"/>`, "Red dashed area: keep-out zone. Robots never enter."],
+    [`<rect x="-0.5" y="-0.4" width="1" height="0.8" fill="#D97706" fill-opacity="0.18" stroke="#D97706" stroke-width="0.06" stroke-dasharray="0.22 0.14"/>`, "Amber dashed area: slow zone, with its speed limit."],
+    [`<rect x="-0.5" y="-0.4" width="1" height="0.8" fill="#6B707852" stroke="#4A4F5780" stroke-width="0.04"/>`, "Dark grey patch: floor blocked, seen by the cameras."],
+  ]],
+  ["Cameras", [
+    [`<circle r="0.56" fill="none" stroke="#6D28D9" stroke-width="0.03" stroke-dasharray="0.2 0.22" opacity="0.5"/><rect x="-0.26" y="-0.19" width="0.52" height="0.38" rx="0.08" fill="#F3F0FF" stroke="#6D28D9" stroke-width="0.045"/><circle r="0.11" fill="none" stroke="#6D28D9" stroke-width="0.05"/>`, "Violet: an overhead camera, with the area it covers. The cameras say where every robot really is."],
+    [`<rect x="-0.17" y="-0.17" width="0.34" height="0.34" fill="#16A34A" fill-opacity="0.25" stroke="#16A34A" stroke-width="0.05" transform="rotate(45)"/>`, "Green numbered diamond: a floor marker the cameras agree on."],
+    [`<rect x="-0.17" y="-0.17" width="0.34" height="0.34" fill="#D97706" fill-opacity="0.25" stroke="#D97706" stroke-width="0.05" transform="rotate(45)"/>`, "Amber diamond: a marker seen by only one camera, or a poor fit."],
+    [`<rect x="-0.17" y="-0.17" width="0.34" height="0.34" fill="#DC2626" fill-opacity="0.25" stroke="#DC2626" stroke-width="0.05" transform="rotate(45)"/>`, "Red diamond: a marker that was likely bumped, or a camera that moved. Re-seat it."],
+  ]],
+];
+
+function keyGlyph(svg) {
+  return `<svg class="key-glyph" viewBox="-0.6 -0.6 1.2 1.2" aria-hidden="true">${svg}</svg>`;
+}
+function keyGroupHTML(title, rows, id) {
+  return `<section class="key-group"${id ? ` id="${id}"` : ""}><h3>${esc(title)}</h3>` +
+    rows.map(([svg, text]) => `<div class="key-row">${keyGlyph(svg)}<span>${esc(text)}</span></div>`).join("") + `</section>`;
+}
+function mapKeyHTML() {
+  return KEY_GROUPS.map(([title, rows]) => keyGroupHTML(title, rows)).join("");
+}
+// Plugins that draw on the map add their own group to the key.
+window.orbitalMapKey = { glyph: keyGlyph, add(id, title, rows) {
+  const grid = document.getElementById("key-grid");
+  if (!grid || document.getElementById(id)) return;
+  grid.insertAdjacentHTML("beforeend", keyGroupHTML(title, rows, id));
+} };
+
 // ── robot panel helpers ─────────────────────────────────────────────────────────
 function isOperator() {
   const a = state.auth;
@@ -2010,17 +2067,20 @@ function wireViews() {
     renderMap();
   });
 
-  const legendBtn = $("#btn-legend"), legend = $("#map-legend");
-  legendBtn.onclick = (e) => {
-    e.stopPropagation();
-    legend.hidden = !legend.hidden;
-    legendBtn.setAttribute("aria-expanded", String(!legend.hidden));
+  // Map key: open under the floor by default; the Key button folds it away or brings it back.
+  const legendBtn = $("#btn-legend"), mapKey = $("#map-key");
+  $("#key-grid").innerHTML = mapKeyHTML();
+  try { if (localStorage.getItem("orbital.mapKey") === "closed") mapKey.open = false; } catch { /* storage off */ }
+  const syncKey = () => {
+    legendBtn.setAttribute("aria-expanded", String(mapKey.open));
+    try { localStorage.setItem("orbital.mapKey", mapKey.open ? "open" : "closed"); } catch { /* storage off */ }
   };
-  document.addEventListener("click", (e) => {
-    if (!legend.hidden && !legend.contains(e.target) && e.target !== legendBtn) {
-      legend.hidden = true; legendBtn.setAttribute("aria-expanded", "false");
-    }
-  });
+  mapKey.addEventListener("toggle", syncKey);
+  syncKey();
+  legendBtn.onclick = () => {
+    mapKey.open = !mapKey.open;
+    if (mapKey.open) mapKey.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
   const zonesBtn = $("#btn-zones"), drawer = $("#zone-bar");
   zonesBtn.onclick = () => {
     drawer.hidden = !drawer.hidden;
