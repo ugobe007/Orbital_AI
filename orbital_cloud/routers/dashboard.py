@@ -1,9 +1,11 @@
 """Module 7 — Fleet Management Dashboard API (+ monitor/control actions)."""
 from __future__ import annotations
 
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Query
+from pydantic import BaseModel
 
 from ..benchmark import render_benchmark_report
 from ..config import INDUSTRIES, WAREHOUSE, settings
@@ -45,6 +47,7 @@ from ..rbac import (
     Caller,
     CurrentCaller,
     RequireAdmin,
+    DemoFloor,
     DemoResumer,
     DemoStopper,
     RequireController,
@@ -111,6 +114,40 @@ async def get_robot_sensors(robot_id: str, _role: Role = Depends(RequireViewer))
         raise HTTPException(status_code=404, detail="robot not found")
     snapshot = store.latest_sensors(robot_id)
     return {"robot_id": robot_id, "sensors": snapshot.model_dump(mode="json") if snapshot else None}
+
+
+# Venue templates. One switch per VENUE_GAP_S, whoever asks: the floor is shared by everyone
+# watching, and rebuilding it costs a moment.
+VENUE_GAP_S = 8.0
+_venue_last = {"t": 0.0}
+
+
+@router.get("/venues")
+async def list_venues() -> dict:
+    from .. import venues
+    return venues.summary()
+
+
+class VenueIn(BaseModel):
+    id: str
+
+
+@router.post("/venue")
+async def set_venue(body: VenueIn, caller: Caller = Depends(DemoFloor)) -> dict:
+    from .. import venues
+    if body.id not in venues.VENUES:
+        raise HTTPException(status_code=404, detail=f"no venue '{body.id}'; try one of {', '.join(venues.ORDER)}")
+    if body.id == venues.current:
+        return {"ok": True, **venues.summary()}
+    now = time.time()
+    if now - _venue_last["t"] < VENUE_GAP_S:
+        raise HTTPException(status_code=429, detail="the floor was just switched; try again in a few seconds")
+    _venue_last["t"] = now
+    venues.apply(body.id)
+    store.record_control(actor=caller.actor, role=caller.role.value, action="venue", robot_id=None,
+                         ok=True, detail=f"switched the floor to {venues.VENUES[body.id]['short']}")
+    await hub.broadcast({"type": "venue", **venues.summary(), "map": await get_map(Role.VIEWER)})
+    return {"ok": True, **venues.summary()}
 
 
 @router.get("/map")

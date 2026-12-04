@@ -2,6 +2,9 @@
 # Pinned loosely; this service is intentionally dependency-light so it can run
 # with a single `uvicorn` command and no build step.
 fastapi>=0.110,<1.0
+# FastAPI's built-in telemetry calls OpenTelemetry's logs API with the 1.45 signature; 1.46
+# changed it, and every request then fails with "get_logger() takes 1 positional argument".
+opentelemetry-api<1.46
 uvicorn[standard]>=0.29,<1.0
 pydantic>=2.6,<3.0
 httpx>=0.27,<1.0          # test client + future edge<->cloud calls

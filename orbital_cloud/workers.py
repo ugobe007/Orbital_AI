@@ -154,10 +154,11 @@ class SimCrowd:
         for i in range(max(0, count)):
             wid = f"wkr-{i + 1:02d}"
             x, y = random.choice(stations)
+            roles = WAREHOUSE.get("people_roles") or _SIM_ROLES     # the venue's people
             worker_store.upsert(
-                wid, WorkerPoseIn(x=x, y=y, role=_SIM_ROLES[i % len(_SIM_ROLES)]), source="sim",
+                wid, WorkerPoseIn(x=x, y=y, role=roles[i % len(roles)]), source="sim",
             )
-            self._walkers.append(_Walker(id=wid, role=_SIM_ROLES[i % len(_SIM_ROLES)],
+            self._walkers.append(_Walker(id=wid, role=roles[i % len(roles)],
                                          dwell_until=time.time() + random.uniform(*_DWELL_S)))
 
     def tick(self, dt: float, now: Optional[float] = None, horns: Optional[dict] = None) -> None:
