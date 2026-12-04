@@ -522,3 +522,9 @@ button.stat.on { background: var(--navy); }
 .att.done .tick { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 9999px; background: #DCFCE7; color: #15803D; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .att.done .font-medium { color: #3A3F46; }
 .att-how { font-size: 11.5px; color: #15803D; margin-top: 1px; }
+
+/* Venue template picker (header) */
+.venue-pick { display: block; margin-top: 2px; font: 600 13px/1.2 inherit; color: var(--ink, #111418); background: #FFFFFF; border: 1px solid #1D4ED8; padding: 3px 26px 3px 8px; cursor: pointer; appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, #1D4ED8 50%), linear-gradient(135deg, #1D4ED8 50%, transparent 50%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.venue-pick:disabled { opacity: .6; cursor: wait; }

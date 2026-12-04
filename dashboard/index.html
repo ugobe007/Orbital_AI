@@ -19,8 +19,9 @@
         <span class="display text-[18px] leading-none" style="font-weight:900">Orbital<span class="text-azure"> AI</span></span>
       </a>
       <div class="facility hidden sm:block">
-        <div class="facility-label">FACILITY</div>
-        <div id="facility-name" class="facility-name">—</div>
+        <label class="facility-label" for="venue-pick">VENUE TEMPLATE</label>
+        <select id="venue-pick" class="venue-pick" aria-label="Venue template: switch the live floor"></select>
+        <div id="facility-name" class="facility-name" hidden>—</div>
       </div>
       <nav class="view-tabs" aria-label="Console views">
         <a href="#live" data-view="live" class="view-tab">Live floor</a>

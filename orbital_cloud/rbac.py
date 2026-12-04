@@ -303,7 +303,13 @@ def _is_simulated_target(request: Request) -> bool:
     return bool(robot is not None and robot.simulated)
 
 
-def _caller_dep(*, agent_allowed, rate_limited: bool, demo_sim: bool = False):
+def _all_simulated() -> bool:
+    from .store import store  # lazy: store pulls in the whole cloud state
+
+    return bool(store.robots) and all(r.simulated for r in store.robots.values())
+
+
+def _caller_dep(*, agent_allowed, rate_limited: bool, demo_sim: bool | str = False):
     async def _dep(
         request: Request,
         x_orbital_role: str | None = Header(default=None, alias="X-Orbital-Role"),
@@ -328,7 +334,8 @@ def _caller_dep(*, agent_allowed, rate_limited: bool, demo_sim: bool = False):
             return caller
         if _RANK[role] < _RANK[Role.OPERATOR]:
             # Public demo: viewers can stop/start the simulated fleet, never a real robot.
-            if demo_sim and role == Role.VIEWER and demo_sim_control() and _is_simulated_target(request):
+            target_ok = _all_simulated() if demo_sim == "floor" else _is_simulated_target(request)
+            if demo_sim and role == Role.VIEWER and demo_sim_control() and target_ok:
                 return Caller(role, caller.actor if caller.actor != role.value else "demo-visitor")
             raise HTTPException(status_code=403, detail=f"requires role operator or higher (have {role.value})")
         return caller
@@ -353,6 +360,8 @@ RequireProposer = _caller_dep(agent_allowed=_always, rate_limited=True)
 RequireController = _caller_dep(agent_allowed=_direct_control, rate_limited=True)
 DemoStopper = _caller_dep(agent_allowed=_always, rate_limited=False, demo_sim=True)
 DemoResumer = _caller_dep(agent_allowed=_direct_control, rate_limited=True, demo_sim=True)
+# The whole floor (switching the venue): visitors too, while every robot on it is simulated.
+DemoFloor = _caller_dep(agent_allowed=_direct_control, rate_limited=True, demo_sim="floor")
 
 
 async def CurrentCaller(

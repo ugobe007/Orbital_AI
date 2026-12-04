@@ -81,6 +81,15 @@ _GRID: Grid = [
 ]
 
 
+def rebuild() -> None:
+    """Re-read the obstacles after the venue changes. The grid and rectangle list are updated in
+    place: callers and default arguments hold these same objects."""
+    _RECTS[:] = [(r["x"] - CLEARANCE, r["y"] - CLEARANCE, r["x"] + r["w"] + CLEARANCE, r["y"] + r["h"] + CLEARANCE)
+                 for r in WAREHOUSE.get("racks", [])]
+    _GRID[:] = [[_point_blocked((ci + 0.5) * CELL, (cj + 0.5) * CELL) for cj in range(_ROWS)] for ci in range(_COLS)]
+    _grid_cache.clear()
+
+
 def _to_cell(x: float, y: float) -> tuple[int, int]:
     ci = min(max(int(x / CELL), 0), _COLS - 1)
     cj = min(max(int(y / CELL), 0), _ROWS - 1)

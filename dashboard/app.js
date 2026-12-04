@@ -189,14 +189,16 @@ function renderStats() {
 }
 
 // What the floor has delivered since the server started: the reason the fleet is there.
-const KPI_TILES = [
-  { k: "pallets_shipped", label: "Pallets shipped", sub: (v) => `${v.trucks_loaded} truck${v.trucks_loaded === 1 ? "" : "s"} loaded` },
+const KPI_TILES_ALL = [
+  { k: "pallets_shipped", vehicles: true, label: "Pallets shipped", sub: (v) => `${v.trucks_loaded} truck${v.trucks_loaded === 1 ? "" : "s"} loaded` },
   { k: "deliveries", label: "Robot deliveries", sub: (v, hrs) => hrs >= 0.05 ? `${Math.round(v.deliveries / hrs)} per hour` : "drop-offs completed" },
-  { k: "slowdowns", label: "Safety slow-downs", sub: () => "near people or forklifts" },
+  { k: "slowdowns", label: "Safety slow-downs", sub: () => (state.map?.vehicles === false ? "near people" : "near people or forklifts") },
   { k: "safety_stops", label: "Safety stops", sub: () => "a person came too close" },
   { k: "fleet_busy_pct", label: "Fleet busy", sub: () => "of robot time working", fmt: (n) => n == null ? "—" : `${n}%` },
 ];
+let KPI_TILES = KPI_TILES_ALL;
 function renderValueBar() {
+  KPI_TILES = KPI_TILES_ALL.filter((t) => !t.vehicles || state.map?.vehicles !== false);
   const box = $("#value-bar"), v = state.kpis;
   if (!box || !v) return;
   if (!box.dataset.built) {
@@ -500,6 +502,40 @@ function robotTier(r) {
   return 3;
 }
 
+// Venue templates: the same floor, laid out as a warehouse, hotel, hospital, restaurant,
+// factory or airport. Switching changes it for everyone watching.
+async function loadVenues() {
+  const sel = $("#venue-pick");
+  if (!sel) return;
+  try {
+    const v = await getJSON("/api/dashboard/venues");
+    sel.innerHTML = v.venues.map((x) => `<option value="${esc(x.id)}">${esc(x.short)}: ${esc(x.name)}</option>`).join("");
+    sel.value = v.current;
+    sel.onchange = async () => {
+      const want = sel.value;
+      sel.disabled = true;
+      try {
+        await postJSON("/api/dashboard/venue", { id: want });
+        toast(`Floor switched to the ${sel.selectedOptions[0].textContent.split(":")[0].toLowerCase()} template`, "ok");
+      } catch (e) {
+        toast(e.status === 403 ? blockedMsg(e) : `Couldn't switch: ${e.detail || e}`, "err");
+        sel.value = state.map?.venue || "warehouse";
+      } finally { sel.disabled = false; }
+    };
+  } catch (e) { console.error(e); }
+}
+function applyVenue(msg) {
+  state.map = msg.map;
+  state.zones = msg.map.zones || [];
+  state.objects = msg.map.objects || [];
+  state.cameraCells = msg.map.camera_cells || [];
+  const sel = $("#venue-pick");
+  if (sel) sel.value = msg.current;
+  const bar = $("#value-bar");
+  if (bar) bar.dataset.built = "";
+  renderMap(); renderZoneBar(); renderValueBar();
+}
+
 async function loadMap() {
   try {
     state.map = await getJSON("/api/dashboard/map");
@@ -637,6 +673,16 @@ function drawMap(full) {
   dyn.innerHTML = mapLiveLayer(m, H, yard, Y);
 }
 
+// How each kind of obstacle in a venue template is drawn (see orbital_cloud/venues.py).
+const OBSTACLE_LOOK = {
+  rack:    { fill: "#C9CCC6", stroke: "#8A8F88", ink: "#111418", rx: 0.08 },
+  room:    { fill: "#E4E6E1", stroke: "#6B7069", ink: "#3A3F46", rx: 0.02 },
+  machine: { fill: "#CBD5E1", stroke: "#475569", ink: "#1E293B", rx: 0.12 },
+  counter: { fill: "#EADDC8", stroke: "#8B6B3E", ink: "#4A3920", rx: 0.08 },
+  table:   { fill: "#F1E4CF", stroke: "#A07A45", ink: "#5C4423", rx: 0.25 },
+  seating: { fill: "#E0E7F5", stroke: "#7C8DB5", ink: "#334166", rx: 0.2, dash: "0.15 0.1" },
+};
+
 function mapStaticLayer(m, W, H, yard, Y) {
   const p = [];
   if (yard) {
@@ -662,8 +708,13 @@ function mapStaticLayer(m, W, H, yard, Y) {
     p.push(`<text x="${l.x}" y="${Y(l.y) + 0.12}" fill="#1D4ED8" font-size="0.34" font-weight="600" text-anchor="middle" opacity="0.6">${i + 1}</text></g>`);
   }
   for (const r of m.racks) {
-    p.push(`<rect x="${r.x}" y="${Y(r.y + r.h)}" width="${r.w}" height="${r.h}" rx="0.08" fill="#C9CCC6" stroke="#8A8F88" stroke-width="0.035"/>`);
-    p.push(`<text x="${r.x + r.w / 2}" y="${Y(r.y + r.h / 2) + 0.14}" fill="#111418" font-size="0.42" font-weight="600" text-anchor="middle">${esc(r.id)}</text>`);
+    const look = OBSTACLE_LOOK[r.kind] || OBSTACLE_LOOK.rack;
+    const label = r.label && !/^Rack \w$/.test(r.label) ? r.label : r.id;   // warehouse racks keep their letter
+    p.push(`<g><title>${esc(r.label || r.id)}</title><rect x="${r.x}" y="${Y(r.y + r.h)}" width="${r.w}" height="${r.h}" rx="${look.rx}" fill="${look.fill}" stroke="${look.stroke}" stroke-width="0.035"${look.dash ? ` stroke-dasharray="${look.dash}"` : ""}/>`);
+    // Labels fit their box: big for a rack letter, smaller (and only if it fits) for a name.
+    const size = label.length <= 2 ? 0.42 : Math.min(0.34, (r.w * 0.9) / (label.length * 0.55));
+    if (size >= 0.2) p.push(`<text x="${r.x + r.w / 2}" y="${Y(r.y + r.h / 2) + size / 3}" fill="${look.ink}" font-size="${size.toFixed(2)}" font-weight="600" text-anchor="middle">${esc(label)}</text>`);
+    p.push(`</g>`);
   }
   for (const c of (m.charge_stations || [])) {
     p.push(`<circle cx="${c.x}" cy="${Y(c.y)}" r="0.42" fill="#1D4ED8" opacity="0.16"/>`);
@@ -1773,6 +1824,7 @@ function connectWS() {
         state.calibration = msg.calibration; renderCalibration(); renderMap();
       }
     }
+    else if (msg.type === "venue") applyVenue(msg);
     else if (msg.type === "zones") { state.zones = msg.zones; renderMap(); if (!state.zoneDraft) renderZoneBar(); }
   };
 }
@@ -2192,6 +2244,7 @@ async function init() {
 
   wireMap();
   await loadMap();
+  loadVenues();
   if (!EMBED) wireViews();
 
   if (!EMBED) {

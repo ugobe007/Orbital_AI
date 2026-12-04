@@ -29,6 +29,7 @@ from .kpis import kpis
 from .objects import object_store, objects_message, sim_objects, vehicle_boxes, vehicle_speed_cap
 from .models import (
     AlertIn,
+    ObjectsIn,
     AlertSeverity,
     AlertType,
     BatteryTelemetry,
@@ -393,10 +394,15 @@ VEHICLE_REROUTE_S = 2.0
 _vehicle_wait: dict[str, float] = {}
 
 
+def _vehicles_on() -> bool:
+    """Forklifts, the truck, pallets and the cart: the warehouse has them, other venues don't."""
+    return bool(settings.sim_objects and WAREHOUSE.get("vehicles", True))
+
+
 def _yield_to_vehicles(robot: RobotRuntime, before) -> None:
     """Robots give way to forklifts: a step that would close on a forklift's footprint is
     taken back, so the robot waits until the forklift has passed. Moving away is always fine."""
-    if not settings.sim_objects:
+    if not _vehicles_on():
         return
     x, y = robot.pose_external.x, robot.pose_external.y
     boxes = vehicle_boxes()
@@ -451,7 +457,7 @@ def _yield_to_robots(robot: RobotRuntime, before) -> None:
                 # Face to face: the higher id steps straight back so the other can get by.
                 bx, by = before.x - (ox - before.x) / max(d, 1e-6) * 0.25, before.y - (oy - before.y) / max(d, 1e-6) * 0.25
                 if not pathing._point_blocked(bx, by) and not (
-                        settings.sim_objects and any(b.dist(bx, by) < VEHICLE_KEEP_M for _, b in vehicle_boxes())):
+                        _vehicles_on() and any(b.dist(bx, by) < VEHICLE_KEEP_M for _, b in vehicle_boxes())):
                     robot.pose_external = before.model_copy(update={"x": bx, "y": by})
                     robot.route = []          # replan from the new spot
             return
@@ -778,6 +784,39 @@ def _break_jam(f, now: float) -> None:
     logger.warning("[simulator] cleared a jam around %s: %s", f.id, record)
 
 
+def reset_floor() -> None:
+    """The venue changed (``venues.apply``): re-read its work points, start the fleet and the
+    crowd afresh at them, and drop what belonged to the old floor (zones, waypoints, routes,
+    the vehicles, the jam watch and the running totals)."""
+    _STATIONS[:] = [(s["id"], float(s["x"]), float(s["y"])) for s in WAREHOUSE.get("stations", [])]
+    _STATION_XY.clear()
+    _STATION_XY.update({label: (x, y) for label, x, y in _STATIONS})
+    zone_store.clear()
+    for robot in store.robots.values():
+        store.clear_waypoints(robot.id)
+        robot.route, robot.trajectory, robot.traj_index = [], [], 0
+        robot.nav_queue, robot.manual_heading = [], None
+        robot.task_target = robot.pending_pickup = robot.mission_goal = robot.route_goal = None
+        robot.mission_pickup = robot.mission_dropoff = robot.work_until = robot.cooldown_until = None
+        robot.mission_phase, robot.lead_waypoint = None, None
+        robot.error_code, robot.halted_at = None, None
+        robot.state = RobotState.ACTIVE
+        robot.current_task = "Starting at the new venue"
+        robot.fleet_role = None
+        _vehicle_wait.pop(robot.id, None)
+        _robot_wait.pop(robot.id, None)
+    store.set_sequence(id=int(store.sequence.get("id", 0)), theme="", label="", objective="",
+                       started_at=0.0, period_s=SEQUENCE_PERIOD_S)
+    prime()
+    if _vehicles_on():
+        sim_objects.__init__()                   # fresh forklifts, truck and pallets (warehouse)
+    loop_stats["vehicles_cleared"] = False
+    worker_store.clear()
+    sim_crowd.spawn(settings.sim_workers)
+    _jam_watch.clear()
+    kpis.reset()
+
+
 # For /health: is the floor ticking, paused for want of viewers, or failing?
 loop_stats: dict = {"ticks": 0, "errors": 0, "last_error": None, "last_tick": 0.0, "paused": False,
                     "runs_seen": None}
@@ -813,7 +852,7 @@ async def run() -> None:
 async def _step(dt: float) -> None:
     """One tick of the simulated floor: people, the mission sequence, robots, alerts, the
     dashboard messages, and the forklifts / pallets / trucks."""
-    sim_crowd.tick(dt, horns=sim_objects.horns() if settings.sim_objects else None)
+    sim_crowd.tick(dt, horns=sim_objects.horns() if _vehicles_on() else None)
     # Rotate the fleet mission sequence when its window elapses (keeps the floor alive).
     seq = store.sequence
     if time.time() - float(seq.get("started_at", 0)) >= float(seq.get("period_s", SEQUENCE_PERIOD_S)):
@@ -837,7 +876,14 @@ async def _step(dt: float) -> None:
     if watching and run_store.version != loop_stats["runs_seen"]:
         loop_stats["runs_seen"] = run_store.version
         await hub.broadcast(runs_message())
-    if settings.sim_objects:
+    if settings.sim_objects and not _vehicles_on():
+        if not loop_stats.get("vehicles_cleared"):          # a venue without vehicles: none on the floor
+            object_store.ingest(settings.facility_id, ObjectsIn(source="sim", replace=True, objects=[]))
+            loop_stats["vehicles_cleared"] = True
+            if watching:
+                await hub.broadcast(objects_message())
+    elif settings.sim_objects:
+        loop_stats["vehicles_cleared"] = False
         people = [(w.id, w.pose.x, w.pose.y) for w in worker_store.list()]
         robots = [(r.id, r.pose_external.x, r.pose_external.y) for r in store.robots.values()]
         object_store.ingest(settings.facility_id, sim_objects.batch(dt, people=people, robots=robots))
