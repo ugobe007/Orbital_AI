@@ -16,7 +16,11 @@ from orbital_cloud.workers import worker_store
 def _back_to_the_warehouse():
     yield
     venues.apply("warehouse")
-    worker_store.clear()             # the crowd belongs to the running app, not to other tests
+    # The crowd and the tracked objects belong to the running app, not to other tests (objects
+    # stamped on the test's fast clock would otherwise linger a minute in real time).
+    worker_store.clear()
+    from orbital_cloud.models import ObjectsIn
+    object_store.ingest(settings.facility_id, ObjectsIn(source="sim", replace=True, objects=[]))
 
 
 def _inside(x, y):
