@@ -256,4 +256,4 @@ def test_a_person_blocked_by_a_parked_forklift_walks_around_it_instead_of_huntin
     finally:
         worker_store.clear()
     assert back_and_forth <= 1
-    assert math.dist(path[-1], (14.6, 4.7)) < math.dist((12.4, 10.3), (14.6, 4.7)) - 2.0   # got on its way
+    assert min(math.dist(p, (14.6, 4.7)) for p in path) < 0.3          # walked round it and got there
