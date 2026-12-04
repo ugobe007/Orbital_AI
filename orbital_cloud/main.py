@@ -146,13 +146,14 @@ def _rss_mb() -> Optional[float]:
 async def health() -> dict:
     """Liveness for Fly, plus what an operator needs to see the demo is healthy: is the floor
     ticking (or paused with nobody watching), has a tick failed, memory, viewers."""
-    from .simulator import loop_stats
+    from .simulator import jam_stats, loop_stats
     now = time.time()
     sim = None
     if settings.simulator_enabled:
         sim = {"paused": loop_stats["paused"], "ticks": loop_stats["ticks"], "errors": loop_stats["errors"],
                "last_error": loop_stats["last_error"],
-               "since_last_tick_s": None if not loop_stats["last_tick"] else round(now - loop_stats["last_tick"], 1)}
+               "since_last_tick_s": None if not loop_stats["last_tick"] else round(now - loop_stats["last_tick"], 1),
+               "jams_cleared": jam_stats["cleared"], "recent_jams": jam_stats["recent"]}
     return {
         "ok": True,
         "version": __version__,

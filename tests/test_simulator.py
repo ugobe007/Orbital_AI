@@ -1,4 +1,6 @@
 """Simulator rich-telemetry synthesis + demo OEM seeding."""
+import math
+
 from orbital_cloud import simulator
 from orbital_cloud.models import APIScope, ControlTransport, OEMStatus, TelemetryIn
 from orbital_cloud.oem_store import OEMStore
@@ -141,3 +143,45 @@ def test_seed_demo_is_idempotent_and_respects_ceiling():
     bd = store.partner_for_vendor("Boston Dynamics")
     assert bd and APIScope.VELOCITY not in bd.granted_scopes  # dropped — outside gRPC ceiling
     assert APIScope.ESTOP in bd.granted_scopes
+
+
+def test_a_jam_around_a_forklift_is_cleared_without_moving_anyone():
+    """Forklift, people and robots each waiting on the others: after JAM_STILL_S with the forklift
+    going nowhere, everyone near it starts afresh from where they stand and the forklift takes
+    another job. Nobody is moved; positions are only ever changed by walking and driving."""
+    from orbital_cloud import simulator
+    from orbital_cloud.models import WorkerPoseIn
+    from orbital_cloud.store import store
+    from orbital_cloud.workers import sim_crowd, worker_store
+
+    simulator.prime()
+    sim_crowd.spawn(1)
+    f = simulator.sim_objects.forklifts[0]
+    simulator.sim_objects._assign(f)                              # noqa: SLF001
+    f.x, f.y, f.yaw, f.blocked_by = 10.18, 7.69, 2.96, "person wkr-01"
+    now = 1_000_000.0
+    w = sim_crowd._walkers[0]                                      # noqa: SLF001
+    worker_store.upsert(w.id, WorkerPoseIn(x=10.46, y=8.94), source="sim", now=now)
+    w.escaping, w.hold_until, w.route = True, now + 1e6, [(10.2, 8.5)]  # stuck on the horn, facing it
+    rid = sorted(store.robots)[0]
+    r = store.robots[rid]
+    r.pose_external = r.pose_external.model_copy(update={"x": 9.3, "y": 8.9})
+    r.route = [(10.0, 7.7)]
+    before = (r.pose_external.x, r.pose_external.y)
+    try:
+        simulator._clear_jams(now)                                 # noqa: SLF001 — starts the watch
+        simulator._clear_jams(now + simulator.JAM_STILL_S / 2)     # noqa: SLF001
+        assert simulator.jam_stats["cleared"] == 0                 # held up, not yet a jam
+        simulator._clear_jams(now + simulator.JAM_STILL_S + 1)     # noqa: SLF001
+        assert simulator.jam_stats["cleared"] == 1
+        assert w.hold_until == 0.0 and not w.escaping and w.route
+        gx, gy = w.goal
+        assert math.hypot(gx - f.x, gy - f.y) > 4.0                # walks off, away from the forklift
+        assert r.route == [] and (r.pose_external.x, r.pose_external.y) == before
+        assert f.blocked_s == 0.0 and f.blocked_by is None
+        rec = simulator.jam_stats["recent"][-1]
+        assert rec["forklift"] == f.id and rec["people"][0]["id"] == w.id and rec["robots"]
+    finally:
+        worker_store.clear()
+        simulator.jam_stats.update(cleared=0, recent=[])
+        simulator._jam_watch.clear()                               # noqa: SLF001
