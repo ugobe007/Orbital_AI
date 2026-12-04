@@ -705,6 +705,72 @@ async def _tick(dt: float) -> list[AlertIn]:
     return alerts
 
 
+# Jam watchdog. Every robot, person and forklift keeps clear of the others on its own rules, and
+# each rule is sound by itself, but together they can lock: a forklift waits for the people and
+# robots around it, the robots wait for the people and the forklift, and the people shuffle
+# back and forth on the forklift's horn. A floor lead would walk over and sort it out. A forklift
+# that has been held up for JAM_STILL_S without getting JAM_MOVE_M anywhere is in such a jam:
+# everyone within JAM_RADIUS_M drops what they were waiting for and starts afresh from where
+# they stand (nobody is moved), people walk off to the station farthest from the forklift, and
+# the forklift takes another job. The last few jams are kept for /health.
+JAM_STILL_S = 45.0
+JAM_MOVE_M = 0.5
+JAM_RADIUS_M = 4.0
+_jam_watch: dict[str, dict] = {}
+jam_stats: dict = {"cleared": 0, "recent": []}
+
+
+def _clear_jams(now: float) -> None:
+    for f in sim_objects.forklifts:
+        w = _jam_watch.get(f.id)
+        moving = f.phase not in ("to_pick", "to_dock") or getattr(f, "dock_wait", False)
+        if w is None or moving or math.hypot(f.x - w["x"], f.y - w["y"]) > JAM_MOVE_M:
+            _jam_watch[f.id] = {"x": f.x, "y": f.y, "since": now, "held": False}
+            continue
+        w["held"] = w["held"] or bool(f.blocked_by) and f.blocked_by != "rack"
+        if not w["held"] or now - w["since"] < JAM_STILL_S:
+            continue
+        _break_jam(f, now)
+        _jam_watch[f.id] = {"x": f.x, "y": f.y, "since": now, "held": False}
+
+
+def _break_jam(f, now: float) -> None:
+    """Start everyone around a jammed forklift afresh from where they stand."""
+    near = lambda x, y: math.hypot(x - f.x, y - f.y) <= JAM_RADIUS_M
+    record = {"t": round(now), "forklift": f.id, "at": [round(f.x, 2), round(f.y, 2)],
+              "activity": f.activity, "blocked_by": f.blocked_by, "people": [], "robots": []}
+    stations = [(float(s["x"]), float(s["y"])) for s in WAREHOUSE.get("stations", [])]
+    for walker in sim_crowd._walkers:            # noqa: SLF001 — the sim's own crowd
+        cur = worker_store.get(walker.id, now)
+        if cur is None or not near(cur.pose.x, cur.pose.y):
+            continue
+        x, y = cur.pose.x, cur.pose.y
+        record["people"].append({"id": walker.id, "at": [round(x, 2), round(y, 2)],
+                                 "escaping": walker.escaping, "held_s": round(max(0.0, walker.hold_until - now), 1),
+                                 "route": [[round(a, 2), round(b, 2)] for a, b in walker.route[:3]],
+                                 "goal": walker.goal and [round(walker.goal[0], 2), round(walker.goal[1], 2)]})
+        goal = max(stations, key=lambda s: math.hypot(s[0] - f.x, s[1] - f.y)) if stations else None
+        walker.escaping, walker.displaced = False, False
+        walker.hold_until, walker.dwell_until, walker.blocked_s, walker.detour_at = 0.0, 0.0, 0.0, -1e9
+        walker.goal = goal
+        walker.route = (pathing.plan((x, y), goal) or [goal]) if goal else []
+    for robot in store.robots.values():
+        x, y = robot.pose_external.x, robot.pose_external.y
+        if not near(x, y):
+            continue
+        record["robots"].append({"id": robot.id, "state": robot.state.value, "error": robot.error_code,
+                                 "at": [round(x, 2), round(y, 2)]})
+        robot.route = []                         # re-plan from here on the next step
+        _vehicle_wait.pop(robot.id, None)
+        _robot_wait.pop(robot.id, None)
+    f.blocked_s = f.job_blocked_s = f.static_blocked_s = 0.0
+    f.reverse_m, f.keep_route, f.hold_s, f.aside, f.blocked_by = 0.0, False, 0.0, False, None
+    sim_objects._redispatch(f)                   # noqa: SLF001 — another job, as a dispatcher would
+    jam_stats["cleared"] += 1
+    jam_stats["recent"] = (jam_stats["recent"] + [record])[-5:]
+    logger.warning("[simulator] cleared a jam around %s: %s", f.id, record)
+
+
 # For /health: is the floor ticking, paused for want of viewers, or failing?
 loop_stats: dict = {"ticks": 0, "errors": 0, "last_error": None, "last_tick": 0.0, "paused": False,
                     "runs_seen": None}
@@ -767,6 +833,7 @@ async def _step(dt: float) -> None:
         people = [(w.id, w.pose.x, w.pose.y) for w in worker_store.list()]
         robots = [(r.id, r.pose_external.x, r.pose_external.y) for r in store.robots.values()]
         object_store.ingest(settings.facility_id, sim_objects.batch(dt, people=people, robots=robots))
+        _clear_jams(time.time())
         kpis.pallets_shipped, kpis.trucks_loaded = sim_objects.shipped, sim_objects.trucks_loaded
         if watching:
             await hub.broadcast(objects_message())
