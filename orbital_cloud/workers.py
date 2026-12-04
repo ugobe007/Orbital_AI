@@ -120,6 +120,26 @@ class _Walker:
     displaced: bool = False   # stepped off the route for a vehicle: re-plan before walking on
     escaping: bool = False    # walking out of a honking forklift's way
     escape_at: float = 0.0
+    # The vehicle a person last had to step back from: their next routes go around it for a
+    # while, so they don't walk straight back into it and step back again, over and over.
+    avoid: Optional[tuple[float, float, float, float]] = None
+    avoid_until: float = 0.0
+    blocked_xy: Optional[tuple[float, float]] = None   # where the time spent blocked started
+
+
+def _route(walker: "_Walker", x: float, y: float, now: float) -> list[tuple[float, float]]:
+    """A route to the walker's goal, around the vehicle they last stepped back from if that
+    was recent and leaves the goal reachable."""
+    if walker.goal is None:
+        return []
+    if walker.avoid is not None and now < walker.avoid_until:
+        x0, y0, x1, y1 = walker.avoid
+        gx, gy = walker.goal
+        if not (x0 <= gx <= x1 and y0 <= gy <= y1):
+            route = pathing.plan((x, y), walker.goal, avoid=[walker.avoid])
+            if route:
+                return route
+    return pathing.plan((x, y), walker.goal)
 
 
 class SimCrowd:
@@ -172,9 +192,9 @@ class SimCrowd:
                     worker_store.upsert(walker.id, _pose_in(current, x, y), source="sim", now=now)
                     continue
                 walker.goal = _beside(random.choice(_stations()))
-                walker.route = pathing.plan((x, y), walker.goal) or [walker.goal]
+                walker.route = _route(walker, x, y, now) or [walker.goal]
             elif walker.displaced and walker.goal and not walker.escaping:
-                walker.route = pathing.plan((x, y), walker.goal) or walker.route
+                walker.route = _route(walker, x, y, now) or walker.route
             walker.displaced = False
             tx, ty = walker.route[0]
             d = math.hypot(tx - x, ty - y)
@@ -208,10 +228,13 @@ class SimCrowd:
                     continue
             if hit is not None:
                 walker.blocked_s += dt
-                # Too close to a vehicle: step back out of its way before anything else.
+                walker.blocked_xy = walker.blocked_xy or (x, y)
+                # Too close to a vehicle: step back out of its way before anything else, and
+                # plan the next stretch around it rather than straight back into it.
                 if hit.dist(x, y) < _VEHICLE_KEEP_M + 0.3:
                     x, y = _step_away(boxes, x, y, step)
                     walker.displaced = True
+                    walker.avoid, walker.avoid_until = hit.bounds(_VEHICLE_KEEP_M + 0.3), now + 5.0
                 if walker.blocked_s >= _DETOUR_AFTER_S and now - walker.detour_at >= 3.0 and walker.goal:
                     walker.detour_at = now
                     rect = hit.bounds(_VEHICLE_KEEP_M + 0.3)
@@ -220,7 +243,11 @@ class SimCrowd:
                         walker.route = pathing.plan((x, y), walker.goal, avoid=[rect]) or walker.route
                 worker_store.upsert(walker.id, _pose_in(current, x, y), source="sim", now=now)
                 continue
-            walker.blocked_s = 0.0
+            # Time blocked only resets once they are well clear of where it started: one free
+            # step after a step back is not progress, and resetting on it kept people hunting
+            # back and forth in front of a vehicle without ever detouring.
+            if walker.blocked_xy is None or math.dist((nx, ny), walker.blocked_xy) > 1.0:
+                walker.blocked_s, walker.blocked_xy = 0.0, None
             x, y = nx, ny
             if d <= step:
                 walker.route.pop(0)

@@ -224,3 +224,36 @@ def test_assist_proposal_api_picks_a_worker_and_accepts():
 
     accepted = client.post(f"/api/dashboard/actions/{rec['id']}/accept").json()
     assert accepted["status"] == RecommendationStatus.ACCEPTED.value
+
+
+def test_a_person_blocked_by_a_parked_forklift_walks_around_it_instead_of_hunting():
+    """Someone whose route runs into a forklift that isn't moving steps back once, then routes
+    around it. They used to step back, walk straight in again, step back again, forever."""
+    import math
+    from orbital_cloud import objects as om
+    from orbital_cloud.models import ObjectsIn, WorkerPoseIn
+    from orbital_cloud.objects import object_store
+    from orbital_cloud.config import settings
+    from orbital_cloud.workers import SimCrowd, worker_store
+
+    worker_store.clear()
+    crowd = SimCrowd(); crowd.spawn(1)
+    w = crowd._walkers[0]
+    now = 1_000_000.0
+    worker_store.upsert(w.id, WorkerPoseIn(x=12.4, y=10.3), source="sim", now=now)
+    w.goal, w.route, w.dwell_until = (14.6, 4.7), [(14.6, 4.7)], 0.0
+    fork = {"id": "forklift-1", "label": "forklift", "x": 13.1, "y": 8.6, "yaw": 1.2, "size": om.FORKLIFT_SIZE}
+    path, back_and_forth = [], 0
+    try:
+        for _ in range(150):                                    # 30 s
+            now += 0.2
+            object_store.ingest(settings.facility_id, ObjectsIn(source="sim", objects=[fork]), now=now)
+            crowd.tick(0.2, now=now)
+            p = worker_store.get(w.id, now).pose
+            path.append((p.x, p.y))
+            if len(path) >= 3 and math.dist(path[-3], path[-1]) < 0.02 and math.dist(path[-3], path[-2]) > 0.1:
+                back_and_forth += 1
+    finally:
+        worker_store.clear()
+    assert back_and_forth <= 1
+    assert min(math.dist(p, (14.6, 4.7)) for p in path) < 0.3          # walked round it and got there
