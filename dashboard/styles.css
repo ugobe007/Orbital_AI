@@ -543,3 +543,27 @@ button.stat.on { background: var(--navy); }
   background-image: linear-gradient(45deg, transparent 50%, #1D4ED8 50%), linear-gradient(135deg, #1D4ED8 50%, transparent 50%);
   background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 .venue-pick:disabled { opacity: .6; cursor: wait; }
+
+/* Map card: click a robot or forklift for what it is and what it's doing. */
+.map-card { position: absolute; left: 0; top: 0; z-index: 20; width: 268px; background: #FFFFFF; border: 1px solid #D9DCD6; border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(17,20,24,.16), 0 1px 3px rgba(17,20,24,.08); padding: 11px 12px 10px; font-size: 12px; color: #111418; cursor: default; }
+.map-card .mc-head { display: flex; align-items: flex-start; gap: 8px; }
+.map-card .mc-title { font-weight: 700; font-size: 13.5px; line-height: 1.3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.map-card .mc-sub { font-size: 11px; color: #676C72; margin-top: 1px; }
+.map-card .mc-x { margin-left: auto; width: 24px; height: 24px; border-radius: 6px; font-size: 17px; line-height: 1; color: #4A4F57; flex: none; }
+.map-card .mc-x:hover { background: #F1F2EE; }
+.map-card .mc-what { margin-top: 7px; color: #3A3F46; line-height: 1.4; }
+.map-card .mc-label { margin-top: 9px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #80858C; font-weight: 600; }
+.map-card .mc-doing { margin-top: 2px; font-weight: 600; line-height: 1.35; }
+.map-card .mc-task { font-weight: 400; color: #676C72; font-size: 11.5px; margin-top: 2px; }
+.map-card .mc-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 9px; padding-top: 8px; border-top: 1px solid #ECEDE9; }
+.map-card .mc-stats span { display: block; font-size: 10px; color: #80858C; }
+.map-card .mc-stats b { font-size: 12px; font-weight: 600; }
+.map-card .mc-extra { margin-top: 8px; padding: 7px 8px; background: #F4F6FB; border-radius: 8px; line-height: 1.4; color: #1E2A4A; }
+.map-card .mc-actions { display: flex; gap: 6px; margin-top: 9px; }
+.map-card .mc-btn { flex: 1; height: 30px; border-radius: 8px; border: 1px solid #D9DCD6; font-weight: 600; font-size: 12px; background: #fff; }
+.map-card .mc-btn:hover:not(:disabled) { background: #F1F2EE; }
+.map-card .mc-btn.stop { background: #DC2626; border-color: #DC2626; color: #fff; }
+.map-card .mc-btn.start { background: #16A34A; border-color: #16A34A; color: #fff; }
+.map-card .mc-btn:disabled { opacity: .5; cursor: not-allowed; }
+.map-card .mc-foot { margin-top: 6px; font-size: 10.5px; color: #80858C; }

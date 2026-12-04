@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
   <link rel="stylesheet" href="/tw.css?v=20261027d" />
-  <link rel="stylesheet" href="/styles.css?v=20261204h" />
+  <link rel="stylesheet" href="/styles.css?v=20261204i" />
 </head>
 <body class="console min-h-screen text-ink">
   <header class="topbar">
@@ -65,7 +65,7 @@
           <svg id="map" class="select-none" style="touch-action: none;"></svg>
 
         </div>
-        <div class="map-hint">Click a robot to select it. With a robot selected, click the floor to send it there.</div>
+        <div class="map-hint">Click a robot or forklift to see what it is and what it's doing. With a robot selected, click the floor to send it there.</div>
       </div>
 
       <aside class="side">
@@ -206,7 +206,7 @@
     </div>
     <div class="key-grid" id="key-grid"></div>
   </dialog>
-  <script src="/app.js?v=20261204h"></script>
+  <script src="/app.js?v=20261204i"></script>
   <script>
     // Optional add-ons named by the server (none by default).
     fetch("/api/plugins").then((r) => (r.ok ? r.json() : { scripts: [] })).then((p) => {
